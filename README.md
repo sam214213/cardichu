@@ -6,7 +6,7 @@ Web platform for Cardichu trading card shows. Staff design and price show floors
 
 ## Run it locally
 
-Requirements: Node.js 22+, PostgreSQL 14+ (tested on 16).
+Requirements: Node.js 22.8 or newer (22 LTS, see `.nvmrc`), PostgreSQL 14+ (tested on 16). Avoid Node 22.7.0: on Apple Silicon its `Buffer.from()` corrupts some Latin-1 strings, which makes `next build` fail with "invalid unicode code point".
 
 ```bash
 createuser -P cardichu            # password: cardichu (or edit .env)
@@ -39,12 +39,15 @@ Every email the platform produces (verification, receipts, invites, blasts) is s
 ## Tests
 
 ```bash
-npm test          # 28 service/integration tests against cardichu_test (real Postgres)
-npm run build && npm start &   # then:
-npm run test:e2e  # 27 browser checks (Python Playwright + Chromium); screenshots in e2e/screenshots/
+npm test                 # 45 service/integration tests (Vitest) against cardichu_test (real Postgres)
+npm run build            # the end-to-end suite runs the production build
+npm run test:e2e         # 49 Playwright tests (desktop + phone); report: npm run test:e2e:report
+npm run test:e2e:smoke   # the original Python smoke script, against a server you start yourself
 ```
 
-Last run: **28/28** integration tests and **27/27** end-to-end checks passed, with zero server errors logged. The integration tests cover:
+`npm run test:e2e` needs a Postgres it may wipe: it uses `E2E_DATABASE_URL` (default `postgres://cardichu:cardichu@localhost:5432/cardichu_e2e`), refuses any database whose name doesn't end in `_e2e` or `_test`, resets, migrates and seeds it, then starts `next start` on port 3100. First time only: `npx playwright install chromium`. Every test also fails on browser console errors and checks what it did directly in the database. The suite covers sign-up, email verification, login/logout, session persistence, password reset, protected routes and roles, CSRF, vendor isolation, onboarding, logo upload (and a spoofed file), booking by clicking the canvas, hold conflicts, checkout, a declined payment, promo codes, staff event/venue/promo CRUD, the designer's autosave and undo, refunds, door check-in, network failures, server errors, malformed input and phone layouts.
+
+The integration tests cover:
 
 - auth and TOTP 2FA, and role permissions per the PDF;
 - floor plan save/reload, optimistic concurrency, merged units, protected deletes, versions and templates;
@@ -53,7 +56,62 @@ Last run: **28/28** integration tests and **27/27** end-to-end checks passed, wi
 - policy refunds with the override rule, cheaper and pricier transfers, the payment-link flow;
 - QR ok / already / wrong event / refunded / forged, and offline bundle and idempotent sync.
 
-The end-to-end run drives sign-up through onboarding, books a table by clicking the canvas, checks out, collides a second vendor (409), autosaves and undoes in the designer, scans the pass twice plus a forged code, and checks 401/403/404 isolation.
+## Docker
+
+```bash
+cp .env.example .env                       # set APP_SECRET (32+ random characters)
+REVISION=$(git rev-parse HEAD) docker compose up --build   # Postgres 16 + migrations + web + worker, http://localhost:3000
+docker compose run --rm migrate npx tsx scripts/seed.ts    # optional sample data
+```
+
+The `Dockerfile` has two targets: `web` (Next.js standalone server, runs as the non-root `node` user, `HEALTHCHECK` on `/api/v1/health`) and `tools` (production dependencies plus sources for migrations, seeding and the job worker). Uploads live in `/app/storage/uploads`; mount a volume there. Images take all configuration from the environment. Production on EC2 does not run containers (see Deployment); the images are for local development, CI and a future container host.
+
+## CI/CD (GitHub Actions)
+
+`.github/workflows/ci-cd.yml` runs on every pull request to `main`, every push to `main` and on demand:
+
+| Job | What it proves |
+|---|---|
+| Validate | No secrets or local files committed; strict type check; migration journal is consistent and has no unacknowledged destructive SQL; `schema.ts` matches the migrations; shell scripts parse; dependency audit (reported, not blocking) |
+| Unit & integration tests | `vitest` against a Postgres service container |
+| Production build | `next build`, packages the release tarball, then installs it with production dependencies only and boots it |
+| Database migrations | Applies migrations to an empty database, re-applies (no-op), checks every table exists, loads the sample data |
+| Docker images | Builds both images and runs the Compose stack: healthy web, migrations exit 0, worker running, non-root user, revision matches |
+| End-to-end tests | Playwright against the exact release tarball from the build job |
+| CI passed | Single required check that all of the above succeeded |
+| Deploy | Only on `main` after CI passed: staging (if enabled), then production |
+
+Reports (Vitest JUnit/JSON, Playwright HTML report, screenshots, traces, videos, server log) are uploaded as workflow artifacts, and each run's summary shows pass/fail counts.
+
+**Deployment settings** live in GitHub environments (Settings → Environments → `production`, and `staging` if you add a staging server):
+
+| Name | Kind | Example / notes |
+|---|---|---|
+| `DEPLOY_SSH_KEY` | environment secret | Private key used only by GitHub Actions to log in to the server |
+| `DEPLOY_HOST` | environment variable | `18.118.15.143` |
+| `DEPLOY_USER` | environment variable | `ubuntu` (needs sudo for `systemctl`) |
+| `DEPLOY_KNOWN_HOSTS` | environment variable | The server's SSH host key lines, verified out of band (no trust-on-first-use) |
+| `PUBLIC_URL` | environment variable | `https://18-118-15-143.sslip.io` (checked after each deploy) |
+| `STAGING_ENABLED` | repository variable | `true` to deploy to `staging` before `production` on every push to `main` |
+
+Add required reviewers to the `production` environment if deploys should wait for a human approval. A missing setting fails the deploy job with a message; it never reports a deploy that didn't happen. To deploy by hand from GitHub: Actions → CI/CD → Run workflow (main). Destructive migrations (drop/rename/type change) are refused unless that manual run sets `allow_destructive_migrations`; back up first.
+
+## Deployment (EC2)
+
+One Ubuntu 24.04 host runs PostgreSQL 16, nginx (TLS by certbot) and two systemd units, `cardichu-web` and `cardichu-worker` (`deploy/systemd/`). Each deploy installs a release built by CI:
+
+```
+/opt/cardichu/.env                    secrets (mode 600), created once
+/opt/cardichu/storage/uploads/        uploaded files
+/opt/cardichu/releases/<time>-<sha>/  one directory per release (the newest 5 are kept)
+/opt/cardichu/current -> releases/…   what systemd runs
+```
+
+`deploy/remote-deploy.sh` unpacks the release, runs `npm ci --omit=dev`, checks pending migrations (`scripts/migration-guard.mjs`), migrates, switches `current` atomically, restarts both units and waits for `/api/v1/health` to report the new revision. If it doesn't, the previous release and units are restored automatically. Migrations are forward-only, so keep them backwards compatible (add, backfill, drop later).
+
+- Manual deploy or a brand-new server: `deploy/deploy.sh <host> <ssh-key.pem>` (provisions the host on first run).
+- Roll back by hand: `ls /opt/cardichu/releases`, then `ln -sfn /opt/cardichu/releases/<previous> /opt/cardichu/current && sudo systemctl restart cardichu-web cardichu-worker`.
+- `GET /api/v1/health` returns 200 with `{status, revision, checks}` when the database and config are fine, 503 otherwise.
 
 ## Architecture
 
@@ -129,5 +187,6 @@ src/server/db/       Drizzle schema and client         src/server/services/  bus
 src/server/api/      endpoint tables per domain        src/server/adapters/  payments, email, storage
 src/app/             pages (public, /vendor, /admin, /checkin) and the /api/v1 mounts
 src/components/      UI kit, floorplan (designer + maps), vendor, admin, checkin
-tests/               Vitest integration tests          e2e/                  Playwright smoke test
+tests/               Vitest integration tests          e2e/                  Playwright end-to-end suite (+ legacy smoke.py)
+.github/workflows/   CI/CD pipeline                    deploy/               EC2 release install, systemd units, provisioning
 ```

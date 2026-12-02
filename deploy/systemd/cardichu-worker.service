@@ -1,0 +1,22 @@
+# Installed to /etc/systemd/system by deploy/remote-deploy.sh on every deploy (only rewritten when it changes).
+[Unit]
+Description=Cardichu job worker (holds, blasts, automations, session cleanup)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/cardichu/current
+EnvironmentFile=/opt/cardichu/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm run jobs
+Restart=always
+RestartSec=5
+# The worker finishes its current run on SIGTERM before exiting.
+TimeoutStopSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

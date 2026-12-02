@@ -12,17 +12,24 @@
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "db:seed": "tsx --env-file=.env scripts/seed.ts",
     "db:reset": "tsx --env-file=.env scripts/reset.ts && npm run db:migrate && npm run db:seed",
+    "db:check-migrations": "node scripts/migration-guard.mjs --static",
     "test": "vitest run",
-    "test:e2e": "python3 e2e/smoke.py",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report",
+    "test:e2e:smoke": "python3 e2e/smoke.py",
+    "release:package": "bash scripts/package-release.sh",
     "jobs": "tsx --env-file=.env scripts/worker.ts"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "5.2.5",
     "@fontsource-variable/schibsted-grotesk": "5.2.5",
     "bcryptjs": "2.4.3",
     "drizzle-orm": "0.38.4",
-    "jsqr": "1.4.0",
     "jspdf": "2.5.2",
+    "jsqr": "1.4.0",
     "konva": "9.3.18",
     "next": "14.2.35",
     "pg": "8.13.1",
@@ -30,9 +37,11 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-konva": "18.2.10",
+    "tsx": "4.19.4",
     "zod": "3.24.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@types/bcryptjs": "2.4.6",
     "@types/node": "22.10.5",
     "@types/pg": "8.11.10",
@@ -43,7 +52,6 @@
     "drizzle-kit": "0.30.1",
     "postcss": "8.4.49",
     "tailwindcss": "3.4.17",
-    "tsx": "4.19.2",
     "typescript": "5.7.3",
     "vitest": "2.1.8"
   }

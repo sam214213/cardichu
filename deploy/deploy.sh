@@ -1,25 +1,42 @@
 #!/usr/bin/env bash
-# Ship the current code to the EC2 server, build, migrate and restart.
-# Usage: deploy/deploy.sh <public-ip> <ssh-key.pem> [--seed]
+# Manual deploy from a developer machine. GitHub Actions normally deploys (.github/workflows/deploy.yml);
+# use this for a brand-new server or when Actions is unavailable.
+#
+#   deploy/deploy.sh <host> <ssh-key.pem> [--seed]
+#
+# - Fresh Ubuntu 24.04 host (no /opt/cardichu/.env yet): provisions it with deploy/server-setup.sh and writes
+#   /opt/cardichu/.env with secrets generated on the server itself (they never leave it).
+# - Every run: builds and packages locally, uploads the release and runs deploy/remote-deploy.sh there
+#   (migration guard, migrate, atomic switch, health check, automatic rollback).
+# - --seed loads SAMPLE data after the deploy. Demo servers only; it skips itself if data already exists.
 set -euo pipefail
-HOST="$1"; KEY="$2"; SEED="${3:-}"
-SSH="ssh -i $KEY -o StrictHostKeyChecking=accept-new ubuntu@$HOST"
+HOST="${1:?usage: deploy/deploy.sh <host> <ssh-key.pem> [--seed]}"
+KEY="${2:?usage: deploy/deploy.sh <host> <ssh-key.pem> [--seed]}"
+SEED="${3:-}"
+SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=accept-new)
 cd "$(dirname "$0")/.."
 
-tar czf /tmp/cardichu-release.tgz \
-  --exclude=node_modules --exclude=.next --exclude=.env --exclude=backups --exclude='storage/uploads/*' \
-  --exclude=e2e/screenshots --exclude=e2e/manual-test-accounts.json --exclude='*.tsbuildinfo' --exclude=docs/e2e-screenshots .
-scp -i "$KEY" /tmp/cardichu-release.tgz deploy/server-setup.sh "ubuntu@$HOST:/tmp/"
+REVISION=$(git rev-parse HEAD 2>/dev/null || echo manual)
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then REVISION="$REVISION-dirty-$(date -u +%Y%m%d%H%M%S)"; fi
 
-$SSH "SEED='$SEED' bash -s" <<'REMOTE'
+echo "==> building $REVISION"
+npm ci --no-audit --no-fund
+npm run build
+bash scripts/package-release.sh "$REVISION" release/cardichu-release.tgz
+
+echo "==> uploading to $HOST"
+scp "${SSH_OPTS[@]}" release/cardichu-release.tgz deploy/remote-deploy.sh deploy/server-setup.sh \
+  deploy/systemd/cardichu-web.service deploy/systemd/cardichu-worker.service "ubuntu@$HOST:/tmp/"
+
+echo "==> provisioning (first deploy only)"
+ssh "${SSH_OPTS[@]}" "ubuntu@$HOST" 'bash -s' <<'REMOTE'
 set -euo pipefail
-# First deploy: set up the server, then generate secrets and .env on the server itself.
 if [ ! -f /opt/cardichu/.env ]; then
   DB_PASS=$(openssl rand -hex 16)
-  DB_PASS="$DB_PASS" bash /tmp/server-setup.sh
-  cd /opt/cardichu
+  DB_PASS="$DB_PASS" UNIT_SRC=/tmp bash /tmp/server-setup.sh
   IP=$(curl -s http://checkip.amazonaws.com)
-  cat > .env <<EOF
+  umask 077
+  cat > /opt/cardichu/.env <<EOF
 DATABASE_URL=postgres://cardichu_app:${DB_PASS}@127.0.0.1:5432/cardichu
 APP_SECRET=$(openssl rand -hex 32)
 APP_URL=http://${IP}
@@ -30,16 +47,13 @@ EMAIL_FROM="Cardichu <no-reply@cardichu.example>"
 STORAGE_PROVIDER=local
 STORAGE_DIR=/opt/cardichu/storage/uploads
 EOF
-  chmod 600 .env
+  echo "created /opt/cardichu/.env (set APP_URL to the HTTPS address once TLS is configured)"
 fi
-cd /opt/cardichu
-tar xzf /tmp/cardichu-release.tgz -C /opt/cardichu
-mkdir -p storage/uploads
-npm ci --no-audit --no-fund
-npm run db:migrate
-[ "$SEED" = "--seed" ] && npm run db:seed
-npm run build
-sudo systemctl enable --now cardichu-web cardichu-worker
-sudo systemctl restart cardichu-web cardichu-worker
-sleep 5; curl -s -o /dev/null -w "local health: %{http_code}\n" http://127.0.0.1:3000/
 REMOTE
+
+echo "==> deploying"
+ssh "${SSH_OPTS[@]}" "ubuntu@$HOST" "bash /tmp/remote-deploy.sh /tmp/cardichu-release.tgz '$REVISION' && rm -f /tmp/cardichu-release.tgz"
+if [ "$SEED" = "--seed" ]; then
+  echo "==> loading sample data"
+  ssh "${SSH_OPTS[@]}" "ubuntu@$HOST" 'cd /opt/cardichu/current && npm run db:seed'
+fi

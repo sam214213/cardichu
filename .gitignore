@@ -32,3 +32,5 @@ id_ed25519*
 /reports/
 /release/
 *.tgz
+/REVISION
+/e2e/.data/
