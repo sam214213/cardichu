@@ -6,6 +6,7 @@ import { Card, Notice, PageHeader, StatusBadge } from '@/components/ui';
 import { PrintButton } from '@/components/vendor/PrintButton';
 import { dateTime, money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Order' };
 export default async function OrderPage({ params, searchParams }: { params: { id: string }; searchParams: { new?: string } }) {
   const a = await requireVendorPage();
   const d = await getOrderDetail(params.id).catch(() => null);

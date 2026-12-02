@@ -5,6 +5,7 @@ import { Card, DevPaymentNotice, PageHeader } from '@/components/ui';
 import { PayTransfer } from '@/components/vendor/forms';
 import { money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Pay the difference' };
 export default async function Pay({ params }: { params: { id: string } }) {
   const a = await requireVendorPage();
   const t = await getTransferForVendor(a, params.id).catch(() => null);

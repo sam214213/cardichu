@@ -74,9 +74,10 @@ export function TeamManager({ members }: { members: { id: string; email: string;
 
 export function RequestChange({ reservationId, label }: { reservationId: string; label: string }) {
   const [open, setOpen] = useState(false); const [kind, setKind] = useState<'transfer' | 'refund'>('transfer'); const [msg, setMsg] = useState(''); const { run, busy, error } = useSubmit();
+  const router = useRouter();
   if (!open) return <button className="link text-sm" onClick={() => setOpen(true)}>Request a move or refund</button>;
   return (
-    <form className="mt-3 space-y-2 border-t border-line pt-3" onSubmit={async (e) => { e.preventDefault(); const r = await run(() => api('vendor/requests', { body: { reservationId, kind, message: msg } }), { success: 'Request sent to Cardichu staff' }); if (r) setOpen(false); }}>
+    <form className="mt-3 space-y-2 border-t border-line pt-3" onSubmit={async (e) => { e.preventDefault(); const r = await run(() => api('vendor/requests', { body: { reservationId, kind, message: msg } }), { success: 'Request sent to Cardichu staff' }); if (r) { setOpen(false); router.refresh(); } }}>
       <p className="text-sm font-medium">Table {label}</p>
       <div className="flex gap-4 text-sm"><label className="flex items-center gap-1.5"><input type="radio" checked={kind === 'transfer'} onChange={() => setKind('transfer')} />Move to another table or show</label><label className="flex items-center gap-1.5"><input type="radio" checked={kind === 'refund'} onChange={() => setKind('refund')} />Cancel and refund</label></div>
       <textarea className="input min-h-20" required minLength={3} maxLength={2000} placeholder={kind === 'transfer' ? 'Which table or show would you like?' : 'Why are you cancelling?'} value={msg} onChange={(e) => setMsg(e.target.value)} />

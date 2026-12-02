@@ -8,9 +8,10 @@ export async function PublicHeader() {
     <header className="sticky top-0 z-40 bg-paper/90 backdrop-blur border-b border-line">
       <div className="max-w-6xl mx-auto px-4 h-16 flex items-center gap-6">
         <Link href="/" aria-label="Cardichu home"><Logo /></Link>
-        <nav className="hidden sm:flex gap-5 text-[15px] text-ink/80">
+        {/* "Shows" stays visible on phones too: without it, deeper pages had no route back to the show list. */}
+        <nav className="flex gap-5 text-[15px] text-ink/80">
           <Link href="/events" className="hover:text-ink">Shows</Link>
-          <Link href="/#vendors" className="hover:text-ink">For vendors</Link>
+          <Link href="/#vendors" className="hidden sm:inline hover:text-ink">For vendors</Link>
         </nav>
         <div className="ml-auto flex items-center gap-2">
           {vendor ? <ButtonLink href="/vendor" size="sm">My dashboard</ButtonLink> : <>

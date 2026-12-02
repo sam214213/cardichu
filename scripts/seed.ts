@@ -12,7 +12,16 @@ import { createManualOrder, placeOrder } from '@/server/services/checkout';
 import { holdTables } from '@/server/services/booking';
 import { sampleLayout } from '@/server/lib/sample-layout';
 
-export const SAMPLE_PASSWORD = 'cardichu-dev-pass';
+// The default password is published in the README. It is only acceptable for local development: on any server
+// people can reach (APP_URL that isn't localhost) the seed refuses unless SAMPLE_PASSWORD is set to a secret value.
+// (A production database was once seeded with the default, which made the sample Super Admin publicly usable.)
+export const SAMPLE_PASSWORD = process.env.SAMPLE_PASSWORD || 'cardichu-dev-pass';
+const appUrl = process.env.APP_URL ?? '';
+if (!process.env.SAMPLE_PASSWORD && appUrl && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(appUrl)) {
+  console.error(`Refusing to seed: APP_URL (${appUrl}) is not local, and the default sample password is public.\n` +
+    'Set SAMPLE_PASSWORD to a long random value (deploy/deploy.sh --seed does this), or seed only local databases.');
+  process.exit(1);
+}
 const day = 86_400_000;
 const at = (days: number, hour: number) => { const d = new Date(Date.now() + days * day); d.setUTCHours(hour, 0, 0, 0); return d.toISOString(); };
 // Show hours text for a 7-hour show starting at `iso`, with the weekday taken from the actual date in Chicago time.

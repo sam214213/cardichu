@@ -6,6 +6,7 @@ import { events, orders, vendors } from '@/server/db/schema';
 import { EmptyState, PageHeader, StatusBadge, Badge, buttonClass } from '@/components/ui';
 import { money, shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Orders' };
 export default async function Orders({ searchParams }: { searchParams: { q?: string; status?: string } }) {
   await requireStaffPage('orders.view');
   const c = [];

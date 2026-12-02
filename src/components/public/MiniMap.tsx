@@ -23,7 +23,8 @@ export function MiniMap({ doc, widthFt, lengthFt, tables, highlightMine = false 
               : pts ? <polygon points={pts.join(' ')} fill={fill} stroke={stroke} strokeWidth={0.35} />
               : <rect width={o.w} height={o.h} rx={0.3} fill={fill} stroke={stroke} strokeWidth={t ? 0.5 : 0.3} />}
             {mine && <text x={o.w / 2} y={o.h / 2} fontSize={Math.max(1.4, Math.min(2.4, o.h * 0.7))} fontWeight={700} textAnchor="middle" dominantBaseline="middle" fill="#FFFFFF" fontFamily="system-ui">{t!.label}</text>}
-            {!t && ['stage', 'entrance', 'food_court', 'restroom', 'staff_area'].includes(o.kind) && <text x={o.w / 2} y={o.h / 2} fontSize={Math.min(3, o.h * 0.4)} textAnchor="middle" dominantBaseline="middle" fill="#5F6684" fontFamily="system-ui">{o.label}</text>}
+            {/* Size labels by width too (~0.6 em per character), so "Restrooms" stays inside a small box. */}
+            {!t && ['stage', 'entrance', 'food_court', 'restroom', 'staff_area'].includes(o.kind) && <text x={o.w / 2} y={o.h / 2} fontSize={Math.min(3, o.h * 0.4, (o.w * 0.9) / Math.max(1, (o.label ?? '').length * 0.6))} textAnchor="middle" dominantBaseline="middle" fill="#5F6684" fontFamily="system-ui">{o.label}</text>}
           </g>
         );
       })}

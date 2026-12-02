@@ -2,6 +2,7 @@ import { requireStaffPage } from '@/server/page-auth';
 import { AdminNav, type NavItem } from '@/components/layout/AdminNav';
 import { ToastProvider } from '@/components/ui/client';
 import { ROLE_DEFINITIONS, type Permission, type RoleKey } from '@/shared/permissions';
+export const metadata = { title: { default: 'Staff console', template: '%s · Staff console · Cardichu' } };
 
 const NAV: (NavItem & { perm: Permission })[] = [
   { href: '/admin', label: 'Home', perm: 'events.view' },

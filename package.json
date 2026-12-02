@@ -12,6 +12,7 @@
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "db:seed": "tsx --env-file=.env scripts/seed.ts",
     "db:reset": "tsx --env-file=.env scripts/reset.ts && npm run db:migrate && npm run db:seed",
+    "user:set-password": "tsx --env-file=.env scripts/set-password.ts",
     "db:check-migrations": "node scripts/migration-guard.mjs --static",
     "test": "vitest run",
     "test:e2e": "playwright test",

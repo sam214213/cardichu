@@ -3,6 +3,7 @@ import { listTeam } from '@/server/services/vendors';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { TeamManager } from '@/components/vendor/forms';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Team' };
 export default async function Team() {
   const a = await requireVendorPage();
   if (a.memberRole !== 'owner') return <EmptyState title="Only the account owner can manage the team" />;

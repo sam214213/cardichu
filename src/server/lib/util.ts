@@ -21,6 +21,14 @@ export function clientIpFrom(h: { get(name: string): string | null }): string | 
   return h.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
 }
 
+/**
+ * ILIKE patterns from user input. "%" and "_" are wildcards in LIKE, so a search for "%" used to match every row;
+ * they (and the escape character itself) are escaped with a backslash, Postgres' default LIKE escape.
+ */
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+export const containsPattern = (s: string) => `%${escapeLike(s)}%`;
+export const prefixPattern = (s: string) => `${escapeLike(s)}%`;
+
 /** Simple in-memory fixed-window rate limiter. Single-instance only: swap for Redis when scaling out. */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 export function rateLimit(key: string, limit: number, windowMs: number) {

@@ -4,6 +4,7 @@ import { listOutbox } from '@/server/services/comms';
 import { Badge, PageHeader, StatusBadge, buttonClass } from '@/components/ui';
 import { dateTime } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Email outbox' };
 export default async function Outbox({ searchParams }: { searchParams: { q?: string } }) {
   await requireStaffPage('comms.manage');
   const rows = await listOutbox(searchParams.q);

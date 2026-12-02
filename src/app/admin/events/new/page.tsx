@@ -6,6 +6,7 @@ import { Card, PageHeader } from '@/components/ui';
 import { EventForm } from '@/components/admin/forms';
 import { eventToForm } from '@/components/admin/event-form';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'New event' };
 export default async function NewEvent() {
   await requireStaffPage('events.manage');
   const [venues, templates, st] = await Promise.all([listVenues(), listTemplates(), getSettings()]);

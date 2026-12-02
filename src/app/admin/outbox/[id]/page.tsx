@@ -4,6 +4,7 @@ import { getOutboxMessage } from '@/server/services/comms';
 import { Card, PageHeader } from '@/components/ui';
 import { dateTime } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Email' };
 export default async function OutboxMessage({ params }: { params: { id: string } }) {
   await requireStaffPage('comms.manage');
   const m = await getOutboxMessage(params.id).catch(() => null); if (!m) notFound();

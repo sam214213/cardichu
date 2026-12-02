@@ -4,6 +4,7 @@ import { dashboard } from '@/server/services/reports';
 import { Notice, PageHeader, Stat, StatusBadge, ButtonLink } from '@/components/ui';
 import { eventDateRange, money, shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Home' };
 export default async function AdminHome({ searchParams }: { searchParams: { denied?: string } }) {
   const s = await requireStaffPage();
   if (!s.permissions.has('events.view')) return <><PageHeader title={`Hi ${s.name.split(' ')[0]}`} /><Notice>Your role only uses the check-in app. <Link className="underline" href="/checkin">Open check-in</Link></Notice></>;

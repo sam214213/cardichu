@@ -44,7 +44,9 @@ export default async function VendorHome() {
               <p className="text-sm text-muted">Load-in {u.ev.loadInAt ? dateTime(u.ev.loadInAt, u.ev.timezone) : 'TBA'}</p>
               {u.checkedInAt && <p className="text-sm text-success mt-1">Checked in {dateTime(u.checkedInAt, u.ev.timezone)}</p>}
               {u.r.status === 'pending' && <p className="text-sm text-warn mt-1">Waiting for payment</p>}
-              {owner && u.r.status === 'active' && <div className="mt-3"><RequestChange reservationId={u.r.id} label={u.label} /></div>}
+              {owner && u.r.status === 'active' && (u.openRequest
+                ? <p className="text-sm text-warn mt-3" role="status">{u.openRequest.kind === 'refund' ? 'Refund' : 'Move'} requested {dateTime(u.openRequest.createdAt, u.ev.timezone)}. Cardichu staff will reply by email.</p>
+                : <div className="mt-3"><RequestChange reservationId={u.r.id} label={u.label} /></div>)}
             </div>
             {u.qr && <div className="shrink-0 text-center"><div className="foil-edge rounded-[16px] bg-white p-2"><img src={u.qr} alt={`QR pass for table ${u.label}`} className="w-32 h-32" /></div><p className="text-xs text-muted mt-1.5">Show at the vendor door</p></div>}
           </article>
@@ -60,7 +62,7 @@ export default async function VendorHome() {
       <section>
         <h2 className="text-xl font-bold mb-3">Orders and receipts</h2>
         {d.recentOrders.length ? <div className="card overflow-x-auto"><table className="table-base"><thead><tr><th>Order</th><th>Show</th><th>Date</th><th>Status</th><th className="text-right">Total</th></tr></thead><tbody>
-          {d.recentOrders.map(({ o, eventName }) => <tr key={o.id}><td><Link className="link font-medium" href={`/vendor/orders/${o.id}`}>{o.number}</Link></td><td>{eventName}</td><td>{shortDate(o.createdAt)}</td><td><StatusBadge status={o.status} /></td><td className="text-right tabular">{money(o.totalCents)}</td></tr>)}
+          {d.recentOrders.map(({ o, eventName, eventTimezone }) => <tr key={o.id}><td><Link className="link font-medium" href={`/vendor/orders/${o.id}`}>{o.number}</Link></td><td>{eventName}</td><td>{shortDate(o.createdAt, eventTimezone)}</td><td><StatusBadge status={o.status} /></td><td className="text-right tabular">{o.refundedCents > 0 ? <>{money(o.totalCents - o.refundedCents)}<span className="block text-xs text-muted">{money(o.refundedCents)} refunded</span></> : money(o.totalCents)}</td></tr>)}
         </tbody></table></div> : <p className="text-muted">No orders yet.</p>}
       </section>
     </>

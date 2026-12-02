@@ -5,6 +5,7 @@ import { emailProvider } from '@/server/adapters/email';
 import { Card, Notice, PageHeader } from '@/components/ui';
 import { SettingsForm } from '@/components/admin/forms';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Settings' };
 export default async function Settings() {
   await requireStaffPage('settings.manage');
   const p = payments(), e = emailProvider();

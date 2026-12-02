@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNull, or } from 'drizzle-orm
 import { db } from '@/server/db/client';
 import { checkins, eventTables, events, passes, reservations, users, vendors } from '@/server/db/schema';
 import { badRequest, notFound } from '@/server/lib/errors';
+import { containsPattern } from '@/server/lib/util';
 import type { StaffActor } from '@/server/auth/actors';
 import { passToken, tokenHash, verifyToken } from './passes';
 import { audit } from './audit';
@@ -82,7 +83,7 @@ export async function noteCheckin(actor: StaffActor, checkinId: string, note: st
 }
 
 export async function searchReservations(eventId: string, q: string) {
-  const term = `%${q.trim()}%`;
+  const term = containsPattern(q.trim());
   const rows = await db.select({ id: reservations.id, label: eventTables.label, vendorName: vendors.businessName, contactName: vendors.contactName, email: vendors.contactEmail, status: reservations.status })
     .from(reservations).innerJoin(eventTables, eq(eventTables.id, reservations.eventTableId)).innerJoin(vendors, eq(vendors.id, reservations.vendorId))
     .where(and(eq(reservations.eventId, eventId), eq(reservations.status, 'active'), q.trim() ? or(ilike(vendors.businessName, term), ilike(vendors.contactName, term), ilike(vendors.contactEmail, term), ilike(eventTables.label, term)) : undefined))

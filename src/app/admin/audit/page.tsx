@@ -3,6 +3,7 @@ import { auditLog } from '@/server/services/staff';
 import { PageHeader, buttonClass } from '@/components/ui';
 import { dateTime } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Audit log' };
 export default async function Audit({ searchParams }: { searchParams: { q?: string; action?: string; actor?: string } }) {
   await requireStaffPage('audit.view');
   const rows = await auditLog(searchParams);

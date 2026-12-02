@@ -10,9 +10,10 @@ export async function requireStaffPage(permission?: Permission) {
   return s;
 }
 
-export async function requireVendorPage(opts: { needsBusiness?: boolean } = { needsBusiness: true }) {
+/** `next`: where to return after signing in (e.g. the booking page a visitor clicked "Book a table" for). */
+export async function requireVendorPage(opts: { needsBusiness?: boolean; next?: string } = { needsBusiness: true }) {
   const v = await currentVendor();
-  if (!v) redirect('/login');
+  if (!v) redirect(opts.next ? `/login?next=${encodeURIComponent(opts.next)}` : '/login');
   if (opts.needsBusiness !== false && !v.vendorId) redirect('/vendor/onboarding');
   return v;
 }

@@ -2,7 +2,8 @@ import { and, asc, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-or
 import { db } from '@/server/db/client';
 import { eventAddons, eventTables, eventTiers, events, floorPlans, venues, type EventStatus } from '@/server/db/schema';
 import { badRequest, conflict, notFound } from '@/server/lib/errors';
-import { slugify, shortId } from '@/server/lib/util';
+import { containsPattern, slugify, shortId } from '@/server/lib/util';
+import { dateTime } from '@/shared/format';
 import { DEFAULT_TIERS, emptyPlan } from '@/shared/floorplan';
 import { DEFAULT_REFUND_RULES } from '@/shared/pricing';
 import { toDate } from '@/server/validation';
@@ -140,7 +141,7 @@ export async function listPublicEvents(f: { q?: string; state?: string; from?: D
   const conds = [inArray(events.status, PUBLIC_STATUSES), gte(events.endsAt, f.from ?? new Date(Date.now() - 86_400_000))];
   if (f.to) conds.push(sql`${events.startsAt} <= ${f.to}`);
   if (f.state) conds.push(eq(events.state, f.state.toUpperCase()));
-  if (f.q) conds.push(or(ilike(events.name, `%${f.q}%`), ilike(events.city, `%${f.q}%`))!);
+  if (f.q) conds.push(or(ilike(events.name, containsPattern(f.q)), ilike(events.city, containsPattern(f.q)))!);
   return db.select({
     id: events.id, slug: events.slug, name: events.name, city: events.city, state: events.state, startsAt: events.startsAt, endsAt: events.endsAt,
     timezone: events.timezone, status: events.status, bannerKey: events.bannerKey, venueName: venues.name,
@@ -158,7 +159,7 @@ export async function listStaffEvents(f: { q?: string; status?: string } = {}) {
   const conds = [];
   if (f.status && f.status !== 'all') conds.push(eq(events.status, f.status as EventStatus));
   else conds.push(ne(events.status, 'archived'));
-  if (f.q) conds.push(or(ilike(events.name, `%${f.q}%`), ilike(events.city, `%${f.q}%`))!);
+  if (f.q) conds.push(or(ilike(events.name, containsPattern(f.q)), ilike(events.city, containsPattern(f.q)))!);
   return db.select({
     id: events.id, slug: events.slug, name: events.name, city: events.city, state: events.state, startsAt: events.startsAt, endsAt: events.endsAt, status: events.status,
     timezone: events.timezone, floorPlanId: events.floorPlanId,
@@ -168,10 +169,12 @@ export async function listStaffEvents(f: { q?: string; status?: string } = {}) {
   }).from(events).where(and(...conds)).orderBy(asc(events.startsAt));
 }
 
-export function salesState(ev: { status: EventStatus; salesOpenAt: Date | null; salesCloseAt: Date | null }, now = new Date()): { open: boolean; reason: string } {
+export function salesState(ev: { status: EventStatus; salesOpenAt: Date | null; salesCloseAt: Date | null; timezone?: string }, now = new Date()): { open: boolean; reason: string } {
+  // Vendors plan around the opening date, so say when it is (in the show's time zone) whenever it's still ahead.
+  const opensLater = ev.salesOpenAt && now < ev.salesOpenAt ? `Table sales open ${dateTime(ev.salesOpenAt, ev.timezone ?? 'America/Chicago')}.` : null;
   if (ev.status === 'sold_out') return { open: false, reason: 'This show is sold out. Join the waitlist to hear when a table opens.' };
-  if (ev.status !== 'sales_open') return { open: false, reason: 'Table sales are not open yet.' };
-  if (ev.salesOpenAt && now < ev.salesOpenAt) return { open: false, reason: `Table sales open ${ev.salesOpenAt.toDateString()}.` };
+  if (ev.status !== 'sales_open') return { open: false, reason: opensLater ?? 'Table sales are not open yet.' };
+  if (opensLater) return { open: false, reason: opensLater };
   if (ev.salesCloseAt && now > ev.salesCloseAt) return { open: false, reason: 'Table sales have closed for this show.' };
   return { open: true, reason: '' };
 }

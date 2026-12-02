@@ -24,7 +24,7 @@ npm run jobs                         # optional: worker loop for scheduled blast
 
 ### Sample accounts (development data only)
 
-Every password is `cardichu-dev-pass`. Sample vendors carry the `sample-data` tag, and sample event descriptions start with `[Sample data]`.
+Every password is `cardichu-dev-pass`, **for local development only**: this README is public, so a server seeded with it can be taken over. The seed refuses to use it when `APP_URL` isn't localhost unless `SAMPLE_PASSWORD` is set (`deploy/deploy.sh --seed` generates one and prints it once). To set a real password for an existing account on a server, run `ssh -t ubuntu@<host> 'cd /opt/cardichu/current && npm run user:set-password -- admin@cardichu.dev'` (you type the password; it is never echoed). Sample vendors carry the `sample-data` tag, and sample event descriptions start with `[Sample data]`.
 
 | Who | Email | Where |
 |---|---|---|
@@ -39,9 +39,9 @@ Every email the platform produces (verification, receipts, invites, blasts) is s
 ## Tests
 
 ```bash
-npm test                 # 45 service/integration tests (Vitest) against cardichu_test (real Postgres)
+npm test                 # 51 service/integration tests (Vitest) against cardichu_test (real Postgres)
 npm run build            # the end-to-end suite runs the production build
-npm run test:e2e         # 49 Playwright tests (desktop + phone); report: npm run test:e2e:report
+npm run test:e2e         # 60 Playwright tests (desktop + phone); report: npm run test:e2e:report
 npm run test:e2e:smoke   # the original Python smoke script, against a server you start yourself
 ```
 
