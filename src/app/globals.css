@@ -1,0 +1,30 @@
+@import '@fontsource-variable/bricolage-grotesque/index.css';
+@import '@fontsource-variable/schibsted-grotesk/index.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+html { -webkit-text-size-adjust: 100%; }
+body { @apply bg-paper text-ink font-sans antialiased; font-feature-settings: 'ss01'; }
+h1, h2, h3, .font-display { font-family: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; }
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2.5px solid #2B36D9; outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Holographic foil: used only on the logo mark and the QR pass edge */
+.foil { background: conic-gradient(from 210deg at 50% 50%, #7CF3D8, #8EA2FF, #F7A8FF, #FFE59A, #7CF3D8); }
+.foil-edge { position: relative; }
+.foil-edge::before { content: ''; position: absolute; inset: -2px; border-radius: 18px; z-index: -1; background: conic-gradient(from 120deg, #7CF3D8, #8EA2FF, #F7A8FF, #FFE59A, #7CF3D8); }
+
+@layer components {
+  .card { @apply bg-white border border-line rounded-card; }
+  .input { @apply w-full rounded-[10px] border border-line-strong bg-white px-3 py-2 text-[15px] text-ink placeholder:text-muted/70 focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20 disabled:bg-paper; }
+  .label { @apply block text-sm font-medium text-ink mb-1; }
+  .hint { @apply text-xs text-muted mt-1; }
+  .table-base { @apply w-full text-sm; }
+  .table-base th { @apply text-left font-medium text-muted px-3 py-2 border-b border-line whitespace-nowrap; }
+  .table-base td { @apply px-3 py-2.5 border-b border-line align-middle; }
+  .table-base tr:last-child td { @apply border-b-0; }
+  .link { @apply text-cobalt underline-offset-2 hover:underline; }
+}

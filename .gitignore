@@ -1,0 +1,34 @@
+node_modules
+.next
+.env
+storage/uploads/*
+!storage/uploads/.gitkeep
+e2e/screenshots
+*.tsbuildinfo
+next-env.d.ts
+backups/
+e2e/manual-test-accounts.json
+
+# Secrets and local environment (only .env.example is committed)
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+
+# Local tooling and OS metadata
+.claude/
+.DS_Store
+._*
+
+# Test, build and release output
+/playwright-report/
+/test-results/
+/blob-report/
+/e2e/.auth/
+/coverage/
+/reports/
+/release/
+*.tgz

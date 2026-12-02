@@ -1,0 +1,21 @@
+export function slugify(s: string) {
+  return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'item';
+}
+export const shortId = () => Math.random().toString(36).slice(2, 8);
+export function orderNumber() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 6; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return `CDC-${s}`;
+}
+export const appUrl = (path = '') => `${(process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
+
+/** Simple in-memory fixed-window rate limiter. Single-instance only: swap for Redis when scaling out. */
+const buckets = new Map<string, { count: number; resetAt: number }>();
+export function rateLimit(key: string, limit: number, windowMs: number) {
+  const now = Date.now();
+  const b = buckets.get(key);
+  if (!b || b.resetAt < now) { buckets.set(key, { count: 1, resetAt: now + windowMs }); return true; }
+  b.count++;
+  return b.count <= limit;
+}
