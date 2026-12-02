@@ -62,7 +62,7 @@ export default async function VendorHome() {
       <section>
         <h2 className="text-xl font-bold mb-3">Orders and receipts</h2>
         {d.recentOrders.length ? <div className="card overflow-x-auto"><table className="table-base"><thead><tr><th>Order</th><th>Show</th><th>Date</th><th>Status</th><th className="text-right">Total</th></tr></thead><tbody>
-          {d.recentOrders.map(({ o, eventName, eventTimezone }) => <tr key={o.id}><td><Link className="link font-medium" href={`/vendor/orders/${o.id}`}>{o.number}</Link></td><td>{eventName}</td><td>{shortDate(o.createdAt, eventTimezone)}</td><td><StatusBadge status={o.status} /></td><td className="text-right tabular">{o.refundedCents > 0 ? <>{money(o.totalCents - o.refundedCents)}<span className="block text-xs text-muted">{money(o.refundedCents)} refunded</span></> : money(o.totalCents)}</td></tr>)}
+          {d.recentOrders.map(({ o, eventName, eventTimezone }) => <tr key={o.id}><td className="whitespace-nowrap"><Link className="link font-medium" href={`/vendor/orders/${o.id}`}>{o.number}</Link></td><td>{eventName}</td><td className="whitespace-nowrap">{shortDate(o.createdAt, eventTimezone)}</td><td><StatusBadge status={o.status} /></td><td className="text-right tabular">{o.refundedCents > 0 ? <>{money(o.totalCents - o.refundedCents)}<span className="block text-xs text-muted">{money(o.refundedCents)} refunded</span></> : money(o.totalCents)}</td></tr>)}
         </tbody></table></div> : <p className="text-muted">No orders yet.</p>}
       </section>
     </>

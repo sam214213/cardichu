@@ -31,7 +31,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { deni
       })}{!d.upcoming.length && <p className="text-muted">No upcoming events.</p>}</div>
       <h2 className="text-xl font-bold mb-3">Latest orders</h2>
       <div className="card overflow-x-auto"><table className="table-base"><thead><tr><th>Order</th><th>Vendor</th><th>Event</th><th>Date</th><th>Status</th><th className="text-right">Total</th></tr></thead><tbody>
-        {d.recentOrders.map((o) => <tr key={o.id}><td><Link className="link" href={`/admin/orders/${o.id}`}>{o.number}</Link></td><td>{o.business_name}</td><td>{o.event_name}</td><td>{shortDate(o.created_at)}</td><td><StatusBadge status={o.status} /></td><td className="text-right tabular">{money(o.total_cents)}</td></tr>)}
+        {d.recentOrders.map((o) => <tr key={o.id}><td className="whitespace-nowrap"><Link className="link" href={`/admin/orders/${o.id}`}>{o.number}</Link></td><td>{o.business_name}</td><td>{o.event_name}</td><td className="whitespace-nowrap">{shortDate(o.created_at)}</td><td><StatusBadge status={o.status} /></td><td className="text-right tabular">{money(o.total_cents)}</td></tr>)}
       </tbody></table></div>
     </>
   );
