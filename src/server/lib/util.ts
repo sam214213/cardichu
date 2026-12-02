@@ -10,6 +10,9 @@ export function orderNumber() {
 }
 export const appUrl = (path = '') => `${(process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
 
+/** Search engines may index this deployment only in production. APP_ENV=staging (or anything else) keeps them out. */
+export const isIndexable = () => (process.env.APP_ENV || 'production') === 'production';
+
 /**
  * Client IP for rate limits and audit entries. Prefers X-Real-IP, which the nginx config in deploy/ sets to the TCP
  * peer address (proxy_set_header replaces whatever the client sent, so it can't be spoofed). The left-most

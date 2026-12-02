@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Installs one Cardichu release ON the server. Run by the GitHub Actions deploy job and by deploy/deploy.sh.
+# Installs one Cardichu release ON the server. Run by the deploy receiver (deploy/receiver/server.mjs, which CI
+# uploads releases to) and by deploy/deploy.sh.
 #
 #   remote-deploy.sh <release.tgz> <revision>
 #
-# Server layout (everything outside releases/ survives deploys):
+# One host can run several environments side by side; the receiver sets these per environment:
+#   APP_ROOT        install root                  default /opt/cardichu            (staging: /opt/cardichu-staging)
+#   APP_PORT        port the app listens on       default 3000, on 127.0.0.1 only  (staging: 3001)
+#   SERVICE_PREFIX  systemd unit name prefix      default cardichu                 (staging: cardichu-staging)
+# The units are rendered from deploy/systemd/cardichu-{web,worker}.service; with the defaults they are unchanged.
+#
+# Server layout (everything outside releases/ survives deploys; /opt/cardichu stands for APP_ROOT):
 #   /opt/cardichu/.env                      secrets, mode 600, created once (deploy/deploy.sh does it on a fresh host)
 #   /opt/cardichu/storage/uploads/          uploaded files
 #   /opt/cardichu/releases/<time>-<sha>/    one directory per release, built by CI
@@ -18,11 +25,24 @@ set -Eeuo pipefail
 RELEASE_TGZ=${1:?usage: remote-deploy.sh <release.tgz> <revision>}
 REVISION=${2:?usage: remote-deploy.sh <release.tgz> <revision>}
 APP_ROOT=${APP_ROOT:-/opt/cardichu}
+APP_PORT=${APP_PORT:-3000}
+SERVICE_PREFIX=${SERVICE_PREFIX:-cardichu}
 KEEP_RELEASES=${KEEP_RELEASES:-5}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/api/v1/health}
+HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:$APP_PORT/api/v1/health}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-120}
-SERVICES=(cardichu-web cardichu-worker)
+UNIT_TEMPLATES=(cardichu-web cardichu-worker)
+SERVICES=("$SERVICE_PREFIX-web" "$SERVICE_PREFIX-worker")
+WEB=${SERVICES[0]} WORKER=${SERVICES[1]}
 UNIT_DIR=/etc/systemd/system
+[[ "$APP_PORT" =~ ^[0-9]+$ ]] || { echo "APP_PORT must be a number" >&2; exit 1; }
+[[ "$SERVICE_PREFIX" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "SERVICE_PREFIX must be lower-case letters, digits and dashes" >&2; exit 1; }
+
+# deploy/systemd template -> the unit for this environment (root, port, description). Identical for the defaults.
+render_unit() {
+  local desc=()
+  [ "$SERVICE_PREFIX" = cardichu ] || desc=(-e "s#^Description=Cardichu #Description=Cardichu [$SERVICE_PREFIX] #")
+  sed -e "s#/opt/cardichu/#$APP_ROOT/#g" -e "s#-p 3000\$#-p $APP_PORT#" "${desc[@]}" "$1"
+}
 
 log() { printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
@@ -58,8 +78,8 @@ rollback() {
   trap - ERR
   set +e
   log "ROLLING BACK: $*"
-  sudo journalctl -u cardichu-web -n 60 --no-pager 2>/dev/null | sed 's/^/    web | /'
-  sudo journalctl -u cardichu-worker -n 20 --no-pager 2>/dev/null | sed 's/^/    worker | /'
+  sudo journalctl -u "$WEB" -n 60 --no-pager 2>/dev/null | sed 's/^/    web | /'
+  sudo journalctl -u "$WORKER" -n 20 --no-pager 2>/dev/null | sed 's/^/    worker | /'
   if [ -n "$PREV_TARGET" ]; then switch_current "$PREV_TARGET"; else rm -f "$APP_ROOT/current"; fi
   if [ "$UNITS_CHANGED" = 1 ]; then
     for s in "${SERVICES[@]}"; do
@@ -69,8 +89,8 @@ rollback() {
   fi
   sudo systemctl restart "${SERVICES[@]}"
   sleep 5
-  if curl -fsS -o /dev/null --max-time 10 http://127.0.0.1:3000/; then log "previous release is serving again"
-  else log "WARNING: the previous release is not answering either. Check: sudo journalctl -u cardichu-web"; fi
+  if curl -fsS -o /dev/null --max-time 10 "http://127.0.0.1:$APP_PORT/"; then log "previous release is serving again"
+  else log "WARNING: the previous release is not answering either. Check: sudo journalctl -u $WEB"; fi
   rm -rf "$RELEASE_DIR"
   exit 1
 }
@@ -101,8 +121,9 @@ node --env-file=.env scripts/migration-guard.mjs --pending
 log "applying database migrations"
 npm run --silent db:migrate
 
-for s in "${SERVICES[@]}"; do
-  src="$RELEASE_DIR/deploy/systemd/$s.service"; dst="$UNIT_DIR/$s.service"
+for i in "${!SERVICES[@]}"; do
+  s=${SERVICES[$i]}; src="$RELEASE_DIR/.unit-$s.service"; dst="$UNIT_DIR/$s.service"
+  render_unit "$RELEASE_DIR/deploy/systemd/${UNIT_TEMPLATES[$i]}.service" > "$src"
   if ! cmp -s "$src" "$dst"; then
     if [ -f "$dst" ]; then cp "$dst" "$UNIT_BACKUP/$s.service"; fi
     sudo install -m 0644 "$src" "$dst"
@@ -129,7 +150,7 @@ while [ "$SECONDS" -lt "$deadline" ]; do
 done
 [ "$healthy" = 1 ] || rollback "the new release did not report healthy within ${HEALTH_TIMEOUT}s (last response: ${body:-none})"
 sleep 3
-systemctl is-active --quiet cardichu-worker || rollback "cardichu-worker is not running"
+systemctl is-active --quiet "$WORKER" || rollback "$WORKER is not running"
 log "healthy: $body"
 
 trap - ERR

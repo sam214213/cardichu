@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
-import { BASE_URL, E2E_DATABASE_URL, E2E_PORT, assertDisposableDatabase } from './e2e/support/env';
+import { BASE_URL, E2E_DATABASE_URL, E2E_PORT, REMOTE_BASE_URL, assertDisposableDatabase, assertTestEnvironment } from './e2e/support/env';
 
 // End-to-end tests against the production build (`npm run build` first). The webServer resets, migrates and seeds
 // a disposable database (default cardichu_e2e) and then runs `next start`. Override with E2E_DATABASE_URL / E2E_PORT.
+// With E2E_BASE_URL set, the suite runs against that deployed test environment instead (see e2e/support/env.ts).
 assertDisposableDatabase(E2E_DATABASE_URL);
+if (REMOTE_BASE_URL) assertTestEnvironment(REMOTE_BASE_URL);
 // One APP_SECRET per run, shared by the server, the seed script and the test workers (they inherit process.env).
 process.env.E2E_APP_SECRET ??= randomBytes(32).toString('hex');
 const CI = !!process.env.CI;
@@ -15,7 +17,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   forbidOnly: CI,
-  retries: CI ? 1 : 0, // a retry that passes is reported as "flaky", never silently as passed
+  retries: CI || REMOTE_BASE_URL ? 1 : 0, // a retry that passes is reported as "flaky", never silently as passed
   workers: 2,
   reporter: [
     ['list'],
@@ -46,7 +48,7 @@ export default defineConfig({
       use: { ...devices['Pixel 7'] },
     },
   ],
-  webServer: {
+  webServer: REMOTE_BASE_URL ? undefined : {
     command: 'node e2e/support/start-server.mjs',
     url: `${BASE_URL}/api/v1/health`,
     timeout: 180_000,

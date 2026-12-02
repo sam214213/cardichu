@@ -39,13 +39,15 @@ Every email the platform produces (verification, receipts, invites, blasts) is s
 ## Tests
 
 ```bash
-npm test                 # 51 service/integration tests (Vitest) against cardichu_test (real Postgres)
+npm test                 # 67 service/integration tests (Vitest) against cardichu_test (real Postgres)
 npm run build            # the end-to-end suite runs the production build
-npm run test:e2e         # 60 Playwright tests (desktop + phone); report: npm run test:e2e:report
+npm run test:e2e         # 62 Playwright tests (desktop + phone); report: npm run test:e2e:report
 npm run test:e2e:smoke   # the original Python smoke script, against a server you start yourself
 ```
 
 `npm run test:e2e` needs a Postgres it may wipe: it uses `E2E_DATABASE_URL` (default `postgres://cardichu:cardichu@localhost:5432/cardichu_e2e`), refuses any database whose name doesn't end in `_e2e` or `_test`, resets, migrates and seeds it, then starts `next start` on port 3100. First time only: `npx playwright install chromium`. Every test also fails on browser console errors and checks what it did directly in the database. The suite covers sign-up, email verification, login/logout, session persistence, password reset, protected routes and roles, CSRF, vendor isolation, onboarding, logo upload (and a spoofed file), booking by clicking the canvas, hold conflicts, checkout, a declined payment, promo codes, staff event/venue/promo CRUD, the designer's autosave and undo, refunds, door check-in, network failures, server errors, malformed input and phone layouts.
+
+**Against staging.** With `E2E_BASE_URL` set, the same suite runs against the deployed staging site instead: no local server and nothing is reset. Tests create uniquely named accounts, shows and bookings there and check them in the staging database (`E2E_DATABASE_URL`, reached through `ssh -N -L 15432:127.0.0.1:5432 ubuntu@<host>`); `E2E_SAMPLE_PASSWORD` is staging's sample-account password. Only hosts labelled staging/test/qa/dev and databases ending in `_staging`, `_e2e` or `_test` are accepted, so it cannot be pointed at production. Keep these values in `e2e/.env.staging` (git-ignored) and run `set -a; . e2e/.env.staging; set +a; npx playwright test`.
 
 The integration tests cover:
 
@@ -79,20 +81,21 @@ The `Dockerfile` has two targets: `web` (Next.js standalone server, runs as the 
 | Docker images | Builds both images and runs the Compose stack: healthy web, migrations exit 0, worker running, non-root user, revision matches |
 | End-to-end tests | Playwright against the exact release tarball from the build job |
 | CI passed | Single required check that all of the above succeeded |
-| Deploy | Only on `main` after CI passed: staging (if enabled), then production |
+| Deploy staging | Only on `main` after CI passed (and `STAGING_ENABLED`): uploads the tested release to the server's deploy receiver, which installs it; then checks the public URL serves that exact commit |
+| Smoke tests on staging | Read-only Playwright checks (public pages, robots.txt, sitemap) against the staging site that was just deployed |
+| Deploy production | Same as staging, only after the staging deploy and its smoke tests passed (or staging is disabled) |
 
 Reports (Vitest JUnit/JSON, Playwright HTML report, screenshots, traces, videos, server log) are uploaded as workflow artifacts, and each run's summary shows pass/fail counts.
 
-**Deployment settings** live in GitHub environments (Settings → Environments → `production`, and `staging` if you add a staging server):
+**Deployment settings** live in GitHub environments (Settings → Environments → `production` and `staging`, each limited to the `main` branch):
 
 | Name | Kind | Example / notes |
 |---|---|---|
-| `DEPLOY_SSH_KEY` | environment secret | Private key used only by GitHub Actions to log in to the server |
-| `DEPLOY_HOST` | environment variable | `18.118.15.143` |
-| `DEPLOY_USER` | environment variable | `ubuntu` (needs sudo for `systemctl`) |
-| `DEPLOY_KNOWN_HOSTS` | environment variable | The server's SSH host key lines, verified out of band (no trust-on-first-use) |
+| `DEPLOY_WEBHOOK_SECRET` | environment secret | Shared signing secret, the same value as `/etc/cardichu/deploy-<environment>.secret` on the server |
+| `DEPLOY_WEBHOOK_URL` | environment variable | `https://18-118-15-143.sslip.io/__deploy` (staging: `https://staging.18-118-15-143.sslip.io/__deploy`) |
 | `PUBLIC_URL` | environment variable | `https://18-118-15-143.sslip.io` (checked after each deploy) |
-| `STAGING_ENABLED` | repository variable | `true` to deploy to `staging` before `production` on every push to `main` |
+| `STAGING_ENABLED` | repository variable | `true` to deploy to `staging` (and smoke-test it) before `production` on every push to `main` |
+| `STAGING_PUBLIC_URL` | repository variable | `https://staging.18-118-15-143.sslip.io`, for the smoke tests |
 
 Add required reviewers to the `production` environment if deploys should wait for a human approval. A missing setting fails the deploy job with a message; it never reports a deploy that didn't happen. To deploy by hand from GitHub: Actions → CI/CD → Run workflow (main). Destructive migrations (drop/rename/type change) are refused unless that manual run sets `allow_destructive_migrations`; back up first.
 
@@ -109,6 +112,10 @@ One Ubuntu 24.04 host runs PostgreSQL 16, nginx (TLS by certbot) and two systemd
 
 `deploy/remote-deploy.sh` unpacks the release, runs `npm ci --omit=dev`, checks pending migrations (`scripts/migration-guard.mjs`), migrates, switches `current` atomically, restarts both units and waits for `/api/v1/health` to report the new revision. If it doesn't, the previous release and units are restored automatically. Migrations are forward-only, so keep them backwards compatible (add, backfill, drop later).
 
+**How a release reaches the server.** GitHub's runners can't reach it over SSH (the AWS security group only admits the owner's IP), so CI doesn't use SSH at all. The deploy job uploads the release over HTTPS to `https://<host>/__deploy`, which nginx proxies (rate-limited) to the deploy receiver, `deploy/receiver/server.mjs`, running as the systemd unit `cardichu-deploy-receiver` on 127.0.0.1:9100. Each upload is signed with HMAC-SHA256 over the environment, revision, timestamp and the tarball's SHA-256, using a per-environment secret. The receiver refuses unsigned, tampered, stale, replayed or concurrent requests from their headers alone, checks the received bytes against the signed checksum, runs that release's `deploy/remote-deploy.sh` and streams its log into the GitHub job, which fails unless the server reports success and the public URL then serves the new commit.
+
+- Install or update the receiver, its nginx route and the secrets: `deploy/setup-pull-deploy.sh <host> <ssh-key.pem>`. Then copy each environment's secret to GitHub without printing it: `ssh -i <key> ubuntu@<host> 'sudo cat /etc/cardichu/deploy-production.secret' | gh secret set DEPLOY_WEBHOOK_SECRET --env production`.
+- **Staging** runs on the same host: `/opt/cardichu-staging`, database `cardichu_staging` with its own role, units `cardichu-staging-web`/`cardichu-staging-worker` on port 3001, `https://staging.18-118-15-143.sslip.io` with `APP_ENV=staging` (never indexed, fake payments, emails only in the outbox). Create it with `deploy/setup-staging.sh <host> <ssh-key.pem> <staging-host>`, then re-run `setup-pull-deploy.sh`. Load sample data once, with a random password: `cd /opt/cardichu-staging/current && SAMPLE_PASSWORD=$(openssl rand -hex 16) npm run db:seed`.
 - Manual deploy or a brand-new server: `deploy/deploy.sh <host> <ssh-key.pem>` (provisions the host on first run).
 - Roll back by hand: `ls /opt/cardichu/releases`, then `ln -sfn /opt/cardichu/releases/<previous> /opt/cardichu/current && sudo systemctl restart cardichu-web cardichu-worker`.
 - `GET /api/v1/health` returns 200 with `{status, revision, checks}` when the database and config are fine, 503 otherwise.

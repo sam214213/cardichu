@@ -194,6 +194,11 @@ export async function staffUpdateVendor(actor: StaffActor, vendorId: string, inp
 }
 
 /* Public showcase */
+/** Every active vendor's public showcase page (/v/<slug>), for the sitemap. */
+export async function listShowcaseVendors() {
+  return db.select({ slug: vendors.slug, updatedAt: vendors.updatedAt }).from(vendors).where(eq(vendors.status, 'active')).orderBy(asc(vendors.slug));
+}
+
 export async function publicVendor(slug: string) {
   const [v] = await db.select().from(vendors).where(and(eq(vendors.slug, slug), eq(vendors.status, 'active')));
   if (!v) throw notFound('Vendor');

@@ -1,13 +1,17 @@
 # Reusable deploy job, called by ci-cd.yml only after every CI job passed.
-# Ships the release tarball built and tested in the calling run to the environment's server over SSH, where
-# deploy/remote-deploy.sh installs it (migration guard, migrate, atomic switch, health check, automatic rollback).
+#
+# Uploads the release tarball built and tested in the calling run to the environment's deploy receiver over HTTPS
+# (deploy/receiver/server.mjs behind nginx at /__deploy). GitHub's runners can't reach the server over SSH (its AWS
+# security group only admits the owner's IP), so this job doesn't use SSH. The upload is signed with the environment's
+# DEPLOY_WEBHOOK_SECRET. The server checks the signature and checksum, runs that release's deploy/remote-deploy.sh
+# (migration guard, migrate, atomic switch, health check, automatic rollback) and streams the log into this job.
+# Afterwards the job checks from the outside that the public URL serves exactly this commit.
 #
 # Per GitHub environment (Settings -> Environments -> staging / production):
-#   secret    DEPLOY_SSH_KEY       private key allowed to log in as DEPLOY_USER (a key used only for deploys)
-#   variable  DEPLOY_HOST          server address, e.g. 18.118.15.143
-#   variable  DEPLOY_USER          SSH user with sudo for systemctl, e.g. ubuntu
-#   variable  DEPLOY_KNOWN_HOSTS   the server's SSH host key lines (ssh-keyscan output, verified out of band)
-#   variable  PUBLIC_URL           public base URL checked after the deploy, e.g. https://18-118-15-143.sslip.io
+#   secret    DEPLOY_WEBHOOK_SECRET  shared secret, the same value as /etc/cardichu/deploy-<environment>.secret
+#   variable  DEPLOY_WEBHOOK_URL     the receiver, e.g. https://18-118-15-143.sslip.io/__deploy
+#   variable  PUBLIC_URL             public base URL checked after the deploy, e.g. https://18-118-15-143.sslip.io
+# Server side: deploy/setup-pull-deploy.sh, and deploy/setup-staging.sh for a staging copy on the same host.
 name: Deploy
 
 on:
@@ -39,25 +43,30 @@ jobs:
       run:
         shell: bash
     env:
-      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_ENV: ${{ inputs.environment }}
+      DEPLOY_WEBHOOK_URL: ${{ vars.DEPLOY_WEBHOOK_URL }}
       PUBLIC_URL: ${{ vars.PUBLIC_URL }}
     steps:
       - name: Check the environment is configured
         env:
-          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
-          HAS_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+          HAS_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET != '' }}
         run: |
           missing=()
-          [ -n "$DEPLOY_HOST" ] || missing+=("variable DEPLOY_HOST")
-          [ -n "$DEPLOY_USER" ] || missing+=("variable DEPLOY_USER")
+          [ -n "$DEPLOY_WEBHOOK_URL" ] || missing+=("variable DEPLOY_WEBHOOK_URL")
           [ -n "$PUBLIC_URL" ] || missing+=("variable PUBLIC_URL")
-          [ -n "$KNOWN_HOSTS" ] || missing+=("variable DEPLOY_KNOWN_HOSTS")
-          [ "$HAS_KEY" = true ] || missing+=("secret DEPLOY_SSH_KEY")
+          [ "$HAS_SECRET" = true ] || missing+=("secret DEPLOY_WEBHOOK_SECRET")
           if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error title=Deploy not configured::GitHub environment '${{ inputs.environment }}' is missing: ${missing[*]}. Nothing was deployed."
+            echo "::error title=Deploy not configured::GitHub environment '$DEPLOY_ENV' is missing: ${missing[*]}. Nothing was deployed."
             exit 1
           fi
+          case "$DEPLOY_WEBHOOK_URL" in
+            https://*) ;;
+            *) echo "::error::DEPLOY_WEBHOOK_URL must be an https:// URL"; exit 1 ;;
+          esac
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -67,29 +76,14 @@ jobs:
       - name: Verify the release is this commit's build
         run: |
           test "$(tar -xzOf release/cardichu-release.tgz REVISION)" = "$GITHUB_SHA"
-          tar -xzf release/cardichu-release.tgz -C release deploy/remote-deploy.sh
+          # The uploader comes from the release itself, so it always speaks this revision's receiver protocol.
+          tar -xzf release/cardichu-release.tgz -C release deploy/push-release.mjs deploy/receiver/protocol.mjs
 
-      - name: Configure SSH (pinned host key, no trust-on-first-use)
+      - name: Upload to the server and install (migrate, switch, health check, rollback on failure)
         env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
-          printf 'Host deploy-target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  BatchMode yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' \
-            "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
-
-      - name: Upload the release
-        run: |
-          scp release/cardichu-release.tgz "deploy-target:/tmp/cardichu-release-$GITHUB_SHA.tgz"
-          scp release/deploy/remote-deploy.sh "deploy-target:/tmp/cardichu-remote-deploy-$GITHUB_SHA.sh"
-
-      - name: Install on the server (migrate, switch, health check, rollback on failure)
-        env:
+          DEPLOY_WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
           ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive_migrations && '1' || '0' }}
-        run: |
-          ssh deploy-target "ALLOW_DESTRUCTIVE_MIGRATIONS=$ALLOW_DESTRUCTIVE bash /tmp/cardichu-remote-deploy-$GITHUB_SHA.sh /tmp/cardichu-release-$GITHUB_SHA.tgz $GITHUB_SHA; status=\$?; rm -f /tmp/cardichu-release-$GITHUB_SHA.tgz /tmp/cardichu-remote-deploy-$GITHUB_SHA.sh; exit \$status"
+        run: node release/deploy/push-release.mjs release/cardichu-release.tgz "$GITHUB_SHA" "$DEPLOY_ENV"
 
       - name: Verify the public site serves this revision
         id: verify
@@ -104,18 +98,16 @@ jobs:
           if [ "$ok" != 1 ]; then echo "::error::$url/api/v1/health did not report revision $GITHUB_SHA (last response: ${body:-none})"; exit 1; fi
           home=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$url/")
           events=$(curl -fsS --max-time 15 "$url/api/v1/events" | jq '.data | length')
+          robots=$(curl -fsS --max-time 15 "$url/robots.txt" | tr '\n' ' ' | cut -c1-120)
           echo "url=$url" >> "$GITHUB_OUTPUT"
           {
-            echo "### Deployed to ${{ inputs.environment }}"
+            echo "### Deployed to $DEPLOY_ENV"
             echo "| | |"; echo "|---|---|"
             echo "| URL | $url |"
             echo "| Revision | \`$GITHUB_SHA\` |"
             echo "| Health | \`$body\` |"
             echo "| Home page | HTTP $home |"
             echo "| Published events (API) | $events |"
+            echo "| robots.txt | \`$robots\` |"
           } >> "$GITHUB_STEP_SUMMARY"
           test "$home" = 200
-
-      - name: Remove the SSH key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
