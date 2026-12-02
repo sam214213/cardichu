@@ -4,6 +4,7 @@ import { listVendorsForStaff } from '@/server/services/vendors';
 import { Badge, EmptyState, PageHeader, StatusBadge, buttonClass } from '@/components/ui';
 import { money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Vendors' };
 export default async function Vendors({ searchParams }: { searchParams: { q?: string; status?: string; tag?: string } }) {
   await requireStaffPage('vendors.view');
   const rows = await listVendorsForStaff(searchParams);

@@ -8,6 +8,7 @@ import { promoCodes } from '@/server/db/schema';
 import { ButtonLink, Card, PageHeader, Stat } from '@/components/ui';
 import { dateTime, money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Promo code' };
 export default async function PromoDetail({ params }: { params: { id: string } }) {
   await requireStaffPage('promos.manage');
   const [p] = await db.select().from(promoCodes).where(eq(promoCodes.id, params.id)); if (!p) notFound();

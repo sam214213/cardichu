@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { Button, Field, FormError } from '@/components/ui/client';
 import { Logo } from '@/components/ui';
+import { safeNextPath } from '@/shared/paths';
 
 export function AuthCard({ title, sub, children }: { title: string; sub?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -32,7 +33,7 @@ export function VendorLogin() {
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); f.go(async () => {
       try {
         await api('auth/vendor/login', { body: { email: f.v.email, password: f.v.password, totp: f.v.totp || undefined, rememberDevice: needCode ? remember : undefined } });
-        router.push(next?.startsWith('/') ? next : '/vendor'); router.refresh();
+        router.push(safeNextPath(next, '/vendor')); router.refresh();
       } catch (x) { if (x instanceof ApiError && x.code === 'mfa_required') { setNeedCode(true); f.setError(null); return; } throw x; }
     }); }}>
       <Field label="Email"><input className="input" type="email" autoComplete="email" required readOnly={needCode} {...f.bind('email')} /></Field>
@@ -143,7 +144,7 @@ export function StaffActivate() {
   );
 }
 
-export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
+export function TwoFactorSetup({ enabled, skipHref = null }: { enabled: boolean; skipHref?: string | null }) {
   const [qr, setQr] = useState<{ secret: string; qr: string } | null>(null); const f = useForm({ code: '' }); const [done, setDone] = useState(enabled); const router = useRouter();
   if (done) return <div className="space-y-3"><p className="text-success font-medium">Two-factor authentication is on.</p><p className="text-sm text-muted">You’ll be asked for a code each time you sign in.</p><Link className="link" href="/admin">Back to the console</Link></div>;
   return (
@@ -157,6 +158,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
         </form>
       </>}
       <FormError error={f.error} />
+      {skipHref && <Link className="link text-sm block" href={skipHref}>Skip for now and go to the console</Link>}
     </div>
   );
 }

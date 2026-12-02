@@ -8,7 +8,8 @@
 #   /opt/cardichu/.env with secrets generated on the server itself (they never leave it).
 # - Every run: builds and packages locally, uploads the release and runs deploy/remote-deploy.sh there
 #   (migration guard, migrate, atomic switch, health check, automatic rollback).
-# - --seed loads SAMPLE data after the deploy. Demo servers only; it skips itself if data already exists.
+# - --seed loads SAMPLE data after the deploy (demo servers only; skips itself if data exists). The sample accounts
+#   get a random password, printed once; the README's development password is never used on a server.
 set -euo pipefail
 HOST="${1:?usage: deploy/deploy.sh <host> <ssh-key.pem> [--seed]}"
 KEY="${2:?usage: deploy/deploy.sh <host> <ssh-key.pem> [--seed]}"
@@ -54,6 +55,6 @@ REMOTE
 echo "==> deploying"
 ssh "${SSH_OPTS[@]}" "ubuntu@$HOST" "bash /tmp/remote-deploy.sh /tmp/cardichu-release.tgz '$REVISION' && rm -f /tmp/cardichu-release.tgz"
 if [ "$SEED" = "--seed" ]; then
-  echo "==> loading sample data"
-  ssh "${SSH_OPTS[@]}" "ubuntu@$HOST" 'cd /opt/cardichu/current && npm run db:seed'
+  echo "==> loading sample data (sample accounts get a random password, printed once below; keep it safe)"
+  ssh "${SSH_OPTS[@]}" "ubuntu@$HOST" 'cd /opt/cardichu/current && SAMPLE_PASSWORD=$(openssl rand -hex 16) npm run db:seed'
 fi

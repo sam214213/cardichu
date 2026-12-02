@@ -8,6 +8,7 @@ import { DocumentUpload, PreferencesForm, ProfileForm } from '@/components/vendo
 import { fileUrl } from '@/server/services/files';
 import { shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Business profile' };
 export default async function Profile() {
   const a = await requireVendorPage();
   if (a.memberRole !== 'owner') return <EmptyState title="Only the account owner can edit the profile" />;

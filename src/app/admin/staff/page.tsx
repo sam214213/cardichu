@@ -4,6 +4,7 @@ import { Badge, Card, PageHeader, StatusBadge } from '@/components/ui';
 import { RolesMatrix, StaffInvite, StaffRow } from '@/components/admin/forms';
 import { dateTime } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Staff and roles' };
 export default async function Staff() {
   const s = await requireStaffPage('staff.manage');
   const [rows, m] = await Promise.all([listStaff(), s.permissions.has('roles.manage') ? roleMatrix() : Promise.resolve(null)]);

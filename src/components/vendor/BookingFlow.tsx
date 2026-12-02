@@ -13,7 +13,9 @@ interface MapResp { plan: { document: PlanDocument; widthFt: number; lengthFt: n
 interface Quote { lines: { key: string; description: string; totalCents: number; discountCents: number; kind: string }[]; subtotalCents: number; discountCents: number; taxCents: number; totalCents: number; creditAppliedCents: number; amountDueCents: number; promo: { code: string; ok: boolean; message: string } | null; creditBalanceCents: number; holdExpiresAt: string | null }
 interface Addon { id: string; name: string; description: string; priceCents: number; maxPerOrder: number }
 
-export function BookingFlow({ eventId, slug, addons, terms, purchaseMode, application, canBuy }: { eventId: string; slug: string; addons: Addon[]; terms: string; purchaseMode: 'instant' | 'approval'; application: string | null; canBuy: boolean }) {
+type Blocked = { kind: 'unverified'; email: string } | { kind: 'not_owner' } | null;
+
+export function BookingFlow({ eventId, slug, addons, terms, purchaseMode, application, canBuy, blocked = null }: { eventId: string; slug: string; addons: Addon[]; terms: string; purchaseMode: 'instant' | 'approval'; application: string | null; canBuy: boolean; blocked?: Blocked }) {
   const router = useRouter();
   const [map, setMap] = useState<MapResp | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -84,6 +86,14 @@ export function BookingFlow({ eventId, slug, addons, terms, purchaseMode, applic
 
       <aside className="space-y-4 lg:sticky lg:top-20">
         {!map.sales.open && <Notice tone="amber">{map.sales.reason}</Notice>}
+        {map.sales.open && blocked?.kind === 'unverified' && (
+          <div className="card p-4 space-y-2" role="status">
+            <p className="font-semibold">Confirm your email to book</p>
+            <p className="text-sm text-muted">We sent a confirmation link to {blocked.email}. Open it, then come back to pick your tables. You can look around the map in the meantime.</p>
+            <a className="link text-sm" href="/verify-email?resend=1">Send a new link</a>
+          </div>
+        )}
+        {map.sales.open && blocked?.kind === 'not_owner' && <Notice tone="amber">Only the account owner can book tables for your business.</Notice>}
         {map.event.status === 'sold_out' && <Button variant="secondary" className="w-full" busy={busy === 'wait'} onClick={() => act('wait', async () => { await api(`vendor/events/${eventId}/waitlist`, { body: {} }); setNote('You’re on the waitlist. We’ll email you when a table opens.'); })}>Join the waitlist</Button>}
         {purchaseMode === 'approval' && application !== 'approved' && (
           <div className="card p-4 space-y-3">

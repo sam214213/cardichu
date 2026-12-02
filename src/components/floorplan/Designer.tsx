@@ -287,7 +287,8 @@ export default function Designer({ plan, tiers: initialTiers, event, versions: i
     const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), m = 36;
     pdf.setFontSize(16); pdf.text(event ? `${event.name} — floor plan` : plan.name, m, m);
     const k = Math.min((pw - 2 * m) / w, (ph - 2 * m - 24) / h);
-    pdf.addImage(url, 'PNG', m, m + 16, w * k, h * k);
+    // 'FAST' = Flate-compress the image. Without it jsPDF embeds raw pixels: an 11 MB PDF for one floor plan.
+    pdf.addImage(url, 'PNG', m, m + 16, w * k, h * k, undefined, 'FAST');
     const rows = doc.objects.filter((o) => o.kind === 'table').map((o) => `${o.label ?? '?'}  ${vendorNames.get(unitKeyOf(o)) ?? '— open —'}`).sort();
     if (rows.length) { pdf.addPage(); pdf.setFontSize(14); pdf.text('Tables and vendors', m, m); pdf.setFontSize(10); rows.forEach((r, i) => { const col = Math.floor(i / 48); pdf.text(r, m + col * 180, m + 22 + (i % 48) * 13); }); }
     pdf.save(`${plan.name.replace(/\W+/g, '-')}.pdf`);

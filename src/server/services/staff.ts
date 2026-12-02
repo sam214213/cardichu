@@ -2,7 +2,7 @@ import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/server/db/client';
 import { auditLogs, permissions, rolePermissions, roles, settings, userRoles, users } from '@/server/db/schema';
 import { badRequest, conflict, forbidden, notFound } from '@/server/lib/errors';
-import { appUrl } from '@/server/lib/util';
+import { appUrl, containsPattern, prefixPattern } from '@/server/lib/util';
 import { sendEmail } from '@/server/adapters/email';
 import { revokeUserSessions } from '@/server/auth/session';
 import { ALL_PERMISSIONS, ROLE_DEFINITIONS, STAFF_ROLES, type Permission, type StaffRoleKey } from '@/shared/permissions';
@@ -71,10 +71,10 @@ export async function setRolePermissions(actor: StaffActor, roleKey: string, per
 
 export async function auditLog(f: { q?: string; actor?: string; action?: string; entityType?: string; limit?: number }) {
   const conds = [];
-  if (f.q) conds.push(or(ilike(auditLogs.summary, `%${f.q}%`), ilike(auditLogs.actorLabel, `%${f.q}%`))!);
-  if (f.action) conds.push(ilike(auditLogs.action, `${f.action}%`));
+  if (f.q) conds.push(or(ilike(auditLogs.summary, containsPattern(f.q)), ilike(auditLogs.actorLabel, containsPattern(f.q)))!);
+  if (f.action) conds.push(ilike(auditLogs.action, prefixPattern(f.action)));
   if (f.entityType) conds.push(eq(auditLogs.entityType, f.entityType));
-  if (f.actor) conds.push(ilike(auditLogs.actorLabel, `%${f.actor}%`));
+  if (f.actor) conds.push(ilike(auditLogs.actorLabel, containsPattern(f.actor)));
   return db.select().from(auditLogs).where(conds.length ? and(...conds) : undefined).orderBy(desc(auditLogs.createdAt)).limit(f.limit ?? 200);
 }
 

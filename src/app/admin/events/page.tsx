@@ -4,6 +4,7 @@ import { listStaffEvents } from '@/server/services/events';
 import { ButtonLink, EmptyState, PageHeader, StatusBadge, buttonClass } from '@/components/ui';
 import { eventDateRange, money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Events' };
 export default async function Events({ searchParams }: { searchParams: { q?: string; status?: string } }) {
   const s = await requireStaffPage('events.view');
   const rows = await listStaffEvents(searchParams);

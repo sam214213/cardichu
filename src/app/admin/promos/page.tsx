@@ -9,6 +9,7 @@ import { ActionButton } from '@/components/ui/client';
 import { BulkPromoForm, PromoForm } from '@/components/admin/forms';
 import { money, shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Promo codes' };
 export default async function Promos({ searchParams }: { searchParams: { q?: string } }) {
   await requireStaffPage('promos.manage');
   const [rows, evs] = await Promise.all([listPromos(searchParams.q), db.select({ id: events.id, name: events.name }).from(events).where(inArray(events.status, ['draft', 'published', 'sales_open', 'sold_out']))]);

@@ -1,0 +1,23 @@
+# Installed by deploy/setup-pull-deploy.sh. Receives signed release uploads from CI (deploy/receiver/server.mjs),
+# reachable only through nginx at https://<host>/__deploy.
+[Unit]
+Description=Cardichu deploy receiver (signed release uploads from CI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Environment=RECEIVER_CONFIG=/etc/cardichu/deploy-receiver.json
+ExecStart=/usr/bin/node /opt/cardichu-receiver/server.mjs
+Restart=always
+RestartSec=3
+StateDirectory=cardichu-deploy
+StateDirectoryMode=0700
+PrivateTmp=true
+# Restarting the receiver never interrupts a deploy that is already running.
+KillMode=process
+# NoNewPrivileges stays off on purpose: deploy/remote-deploy.sh uses sudo to install units and restart the app.
+
+[Install]
+WantedBy=multi-user.target

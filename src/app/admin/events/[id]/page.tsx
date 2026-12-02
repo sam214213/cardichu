@@ -14,6 +14,7 @@ import { AddonManager, CloneEventButton, EventForm, TablesBoard } from '@/compon
 import { eventToForm } from '@/components/admin/event-form';
 import { money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Event' };
 const NEXT: Record<string, [string, string][]> = { draft: [['published', 'Publish'], ['sales_open', 'Publish and open sales']], published: [['sales_open', 'Open table sales'], ['draft', 'Back to draft']], sales_open: [['sold_out', 'Mark sold out'], ['published', 'Pause sales'], ['completed', 'Mark completed']], sold_out: [['sales_open', 'Reopen sales'], ['completed', 'Mark completed']], completed: [['archived', 'Archive']], archived: [['draft', 'Restore as draft']] };
 export default async function EventDetail({ params }: { params: { id: string } }) {
   const s = await requireStaffPage('events.view');

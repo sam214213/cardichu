@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { db } from '@/server/db/client';
 import {
-  announcements, checkins, eventTables, events, orders, reservations, users, vendorApplications, vendorDocuments, vendorMembers, vendors, waitlistEntries, venues,
+  announcements, checkins, eventTables, events, orders, reservations, users, vendorApplications, vendorDocuments, vendorMembers, vendorRequests, vendors, waitlistEntries, venues,
 } from '@/server/db/schema';
 import { badRequest, conflict, forbidden, notFound } from '@/server/lib/errors';
-import { appUrl, shortId, slugify } from '@/server/lib/util';
+import { appUrl, containsPattern, shortId, slugify } from '@/server/lib/util';
 import { sendEmail } from '@/server/adapters/email';
 import { requireVendor } from '@/server/auth/rbac';
 import { revokeUserSessions } from '@/server/auth/session';
@@ -149,16 +149,20 @@ export async function vendorDashboard(actor: VendorActor) {
     const [ci] = await db.select({ at: checkins.scannedAt }).from(checkins).where(and(eq(checkins.reservationId, u.r.id), sql`${checkins.undoneAt} is null`)).limit(1);
     return { ...u, passToken: pass ? passToken(pass) : null, checkedInAt: ci?.at ?? null };
   }));
-  const recentOrders = await db.select({ o: orders, eventName: events.name }).from(orders).innerJoin(events, eq(events.id, orders.eventId)).where(eq(orders.vendorId, vendorId)).orderBy(desc(orders.createdAt)).limit(20);
+  const recentOrders = await db.select({ o: orders, eventName: events.name, eventTimezone: events.timezone }).from(orders).innerJoin(events, eq(events.id, orders.eventId)).where(eq(orders.vendorId, vendorId)).orderBy(desc(orders.createdAt)).limit(20);
   const eventIds = [...new Set(upcoming.map((u) => u.ev.id))];
   const news = await db.select().from(announcements).where(eventIds.length ? or(sql`${announcements.eventId} is null`, inArray(announcements.eventId, eventIds)) : sql`${announcements.eventId} is null`).orderBy(desc(announcements.createdAt)).limit(10);
-  return { vendor: v, upcoming: withPasses, recentOrders, announcements: news };
+  // Open move/refund requests per table, so the dashboard shows "requested" instead of offering the form again.
+  const openRequests = await db.select({ reservationId: vendorRequests.reservationId, kind: vendorRequests.kind, createdAt: vendorRequests.createdAt })
+    .from(vendorRequests).where(and(eq(vendorRequests.vendorId, vendorId), eq(vendorRequests.status, 'open')));
+  const requestByReservation = new Map(openRequests.map((r) => [r.reservationId, r]));
+  return { vendor: v, upcoming: withPasses.map((u) => ({ ...u, openRequest: requestByReservation.get(u.r.id) ?? null })), recentOrders, announcements: news };
 }
 
 /* Staff CRM */
 export async function listVendorsForStaff(f: { q?: string; status?: string; tag?: string } = {}) {
   const conds = [];
-  if (f.q) conds.push(or(ilike(vendors.businessName, `%${f.q}%`), ilike(vendors.contactEmail, `%${f.q}%`), ilike(vendors.contactName, `%${f.q}%`))!);
+  if (f.q) conds.push(or(ilike(vendors.businessName, containsPattern(f.q)), ilike(vendors.contactEmail, containsPattern(f.q)), ilike(vendors.contactName, containsPattern(f.q)))!);
   if (f.status && f.status !== 'all') conds.push(eq(vendors.status, f.status as 'active'));
   if (f.tag) conds.push(sql`${vendors.tags} ? ${f.tag}`);
   return db.select({
@@ -190,6 +194,11 @@ export async function staffUpdateVendor(actor: StaffActor, vendorId: string, inp
 }
 
 /* Public showcase */
+/** Every active vendor's public showcase page (/v/<slug>), for the sitemap. */
+export async function listShowcaseVendors() {
+  return db.select({ slug: vendors.slug, updatedAt: vendors.updatedAt }).from(vendors).where(eq(vendors.status, 'active')).orderBy(asc(vendors.slug));
+}
+
 export async function publicVendor(slug: string) {
   const [v] = await db.select().from(vendors).where(and(eq(vendors.slug, slug), eq(vendors.status, 'active')));
   if (!v) throw notFound('Vendor');

@@ -1,10 +1,12 @@
 # Cardichu CI/CD
 #
 #   pull_request -> main   validate, unit/integration tests, build, migrations, Docker, end-to-end tests
-#   push -> main           the same, then deploy (staging first when enabled, then production)
+#   push -> main           the same, then deploy staging (when STAGING_ENABLED), smoke-test the deployed staging site
+#                          in a browser, and only then deploy production
 #   workflow_dispatch      rebuild, retest and deploy main to a chosen environment
 #
-# Deploys use the release tarball built and tested in this run; nothing is rebuilt on the server.
+# Deploys upload the release tarball built and tested in this run to the server's deploy receiver over HTTPS
+# (.github/workflows/deploy.yml); nothing is rebuilt on the server and GitHub never needs SSH access.
 # Deployment settings live in GitHub environments (see README "CI/CD"); nothing secret is in this file.
 name: CI/CD
 
@@ -355,22 +357,79 @@ jobs:
       needs.ci-passed.result == 'success' && (
         (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true') ||
         (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'))
+    permissions:
+      contents: read
+      id-token: write # deploy.yml authenticates to the server with GitHub's OIDC token
     uses: ./.github/workflows/deploy.yml
     with:
       environment: staging
       allow_destructive_migrations: ${{ inputs.allow_destructive_migrations == true }}
-    secrets: inherit
+
+  smoke-staging:
+    name: Smoke tests on staging
+    needs: deploy-staging
+    if: needs.deploy-staging.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Read-only browser checks of the site that was just deployed (public pages, robots.txt, sitemap). The full
+      # suite, which creates accounts and bookings, runs against staging from a workstation (README "Staging").
+      E2E_BASE_URL: ${{ vars.STAGING_PUBLIC_URL }}
+      E2E_TARGET_ENV: staging
+    steps:
+      - name: Check the staging URL is configured
+        run: test -n "$E2E_BASE_URL" || { echo "::error::Repository variable STAGING_PUBLIC_URL is not set"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Install Chromium
+        if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Install Chromium system libraries
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - name: Smoke tests against the deployed staging site
+        run: npx playwright test --project=desktop-chromium --no-deps e2e/tests/public.spec.ts e2e/tests/seo.spec.ts 2>&1 | tee smoke-output.log
+      - name: Summary
+        if: always()
+        run: node scripts/ci-summary.mjs playwright test-results/results.json "Smoke tests on staging (Playwright)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: staging-smoke-report
+          path: |
+            playwright-report/
+            test-results/
+            smoke-output.log
+          retention-days: 14
+          if-no-files-found: warn
 
   deploy-production:
     name: Deploy production
-    needs: [ci-passed, deploy-staging]
+    needs: [ci-passed, deploy-staging, smoke-staging]
     if: >-
       always() && needs.ci-passed.result == 'success' && github.ref == 'refs/heads/main' &&
-      (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') && (
+      (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') &&
+      (needs.smoke-staging.result == 'success' || needs.smoke-staging.result == 'skipped') && (
         github.event_name == 'push' ||
         (github.event_name == 'workflow_dispatch' && inputs.environment == 'production'))
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
       environment: production
       allow_destructive_migrations: ${{ inputs.allow_destructive_migrations == true }}
-    secrets: inherit

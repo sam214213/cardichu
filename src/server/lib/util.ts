@@ -10,6 +10,9 @@ export function orderNumber() {
 }
 export const appUrl = (path = '') => `${(process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
 
+/** Search engines may index this deployment only in production. APP_ENV=staging (or anything else) keeps them out. */
+export const isIndexable = () => (process.env.APP_ENV || 'production') === 'production';
+
 /**
  * Client IP for rate limits and audit entries. Prefers X-Real-IP, which the nginx config in deploy/ sets to the TCP
  * peer address (proxy_set_header replaces whatever the client sent, so it can't be spoofed). The left-most
@@ -20,6 +23,14 @@ export function clientIpFrom(h: { get(name: string): string | null }): string | 
   if (real) return real;
   return h.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
 }
+
+/**
+ * ILIKE patterns from user input. "%" and "_" are wildcards in LIKE, so a search for "%" used to match every row;
+ * they (and the escape character itself) are escaped with a backslash, Postgres' default LIKE escape.
+ */
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+export const containsPattern = (s: string) => `%${escapeLike(s)}%`;
+export const prefixPattern = (s: string) => `${escapeLike(s)}%`;
 
 /** Simple in-memory fixed-window rate limiter. Single-instance only: swap for Redis when scaling out. */
 const buckets = new Map<string, { count: number; resetAt: number }>();

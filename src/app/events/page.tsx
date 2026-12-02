@@ -24,7 +24,7 @@ export default async function EventsPage({ searchParams }: { searchParams: { q?:
         </form>
         <p className="text-sm text-muted mt-4">{events.length} {events.length === 1 ? 'show' : 'shows'}</p>
         <div className="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{events.map((e) => <EventCard key={e.id} e={e} />)}</div>
-        {!events.length && <EmptyState title="No shows match those filters" body="Try another state or clear the search." />}
+        {!events.length && <EmptyState title="No shows match those filters" body="Try another state or clear the search." action={<a href="/events" className={buttonClass('secondary', 'sm')}>Clear filters</a>} />}
       </main>
       <PublicFooter />
     </>

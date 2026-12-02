@@ -5,6 +5,7 @@ import { route } from '@/server/router';
 import { db } from '@/server/db/client';
 import { eventTables, events, orders, vendors } from '@/server/db/schema';
 import { badRequest } from '@/server/lib/errors';
+import { containsPattern } from '@/server/lib/util';
 import { addonSchema, createEventSchema, eventInputSchema, promoSchema, savePlanSchema, tierSchema, venueSchema } from '@/server/validation';
 import * as ev from '@/server/services/events';
 import * as fp from '@/server/services/floorplans';
@@ -84,7 +85,7 @@ export const adminRoutes = [
   route({ method: 'GET', path: 'orders', auth: 'staff', permission: 'orders.view', fn: async ({ query }) => {
     const q = query.get('q'), eventId = query.get('eventId'), status = query.get('status');
     const conds = [];
-    if (q) conds.push(or(ilike(orders.number, `%${q}%`), ilike(vendors.businessName, `%${q}%`))!);
+    if (q) conds.push(or(ilike(orders.number, containsPattern(q)), ilike(vendors.businessName, containsPattern(q)))!);
     if (eventId) conds.push(eq(orders.eventId, eventId));
     if (status) conds.push(eq(orders.status, status as 'paid'));
     return db.select({ id: orders.id, number: orders.number, status: orders.status, totalCents: orders.totalCents, refundedCents: orders.refundedCents, paymentMethod: orders.paymentMethod, paymentProvider: orders.paymentProvider, source: orders.source, createdAt: orders.createdAt, vendorName: vendors.businessName, vendorId: vendors.id, eventName: events.name,

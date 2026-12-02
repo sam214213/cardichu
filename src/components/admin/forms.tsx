@@ -155,14 +155,21 @@ export function TablesBoard({ eventId, plan, tables, vendors, canAssign }: { eve
 /* ── Refunds & transfers ── */
 export function RefundPanel({ orderId, reservations, remainingCents }: { orderId: string; reservations: { id: string; label: string; status: string; amountPaidCents: number }[]; remainingCents: number }) {
   const active = reservations.filter((r) => r.status === 'active');
-  const [cancel, setCancel] = useState<string[]>(active.map((r) => r.id));
+  // Pre-select a table only when it is the only one. With several, staff pick explicitly, so a request to refund
+  // one table can't release (and void the passes of) all of them by default.
+  const [cancel, setCancel] = useState<string[]>(active.length === 1 ? [active[0].id] : []);
   const [s, setS] = useState<{ percent: number; suggestedCents: number; daysUntilEvent: number } | null>(null);
   const [amount, setAmount] = useState(''); const [dest, setDest] = useState<'card' | 'credit'>('card'); const [reason, setReason] = useState(''); const [override, setOverride] = useState('');
   const { run, busy, error } = useSubmit();
-  useEffect(() => { api<{ percent: number; suggestedCents: number; daysUntilEvent: number }>(`admin/orders/${orderId}/refund-suggestion`, { body: { reservationIds: cancel } }).then((r) => { setS(r); setAmount(centsToDollars(r.suggestedCents)); }).catch(() => undefined); }, [orderId, cancel]);
+  useEffect(() => {
+    // The suggestion endpoint reads an empty list as "the whole order", which no longer matches an empty selection.
+    if (!cancel.length && active.length) { setS(null); setAmount(''); return; }
+    api<{ percent: number; suggestedCents: number; daysUntilEvent: number }>(`admin/orders/${orderId}/refund-suggestion`, { body: { reservationIds: cancel } }).then((r) => { setS(r); setAmount(centsToDollars(r.suggestedCents)); }).catch(() => undefined);
+  }, [orderId, cancel, active.length]);
   const cents = dollarsToCents(amount || '0');
   return (
     <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); await run(() => api(`admin/orders/${orderId}/refund`, { body: { amountCents: cents, destination: dest, reason, cancelReservationIds: cancel, overrideReason: override || null } }), { success: 'Refund issued' }); }}>
+      {active.length > 1 && !cancel.length && <p className="text-sm bg-paper rounded-[8px] px-3 py-2">Tick the tables to release to see the policy refund, or type an amount to refund money without releasing a table.</p>}
       {active.length > 0 && <fieldset><legend className="label">Release these tables</legend><div className="flex flex-wrap gap-3">{active.map((r) => <label key={r.id} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={cancel.includes(r.id)} onChange={(e) => setCancel((c) => (e.target.checked ? [...c, r.id] : c.filter((x) => x !== r.id)))} />{r.label} ({money(r.amountPaidCents)})</label>)}</div><p className="hint">Released tables go back on sale, their QR passes stop working and the waitlist is emailed.</p></fieldset>}
       {s && <p className="text-sm bg-paper rounded-[8px] px-3 py-2">Policy: {s.daysUntilEvent} days before the show → <strong>{s.percent}%</strong>, suggested <strong>{money(s.suggestedCents)}</strong>. Left to refund: {money(remainingCents)}.</p>}
       <div className="grid sm:grid-cols-2 gap-3">

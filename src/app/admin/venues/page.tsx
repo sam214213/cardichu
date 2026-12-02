@@ -7,6 +7,7 @@ import { ActionButton } from '@/components/ui/client';
 import { NewTemplateForm, VenueForm } from '@/components/admin/forms';
 import { shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Venues and templates' };
 export default async function Venues() {
   const s = await requireStaffPage('events.view');
   const [venues, templates] = await Promise.all([listVenues(), listTemplates()]);

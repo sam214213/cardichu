@@ -5,6 +5,7 @@ import { Badge, EmptyState, PageHeader } from '@/components/ui';
 import { RequestResolver } from '@/components/admin/forms';
 import { shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Vendor requests' };
 export default async function Requests() {
   const s = await requireStaffPage('orders.view');
   const rows = await listOpenRequests();

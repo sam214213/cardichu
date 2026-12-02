@@ -8,6 +8,7 @@ import { events } from '@/server/db/schema';
 import { PageHeader } from '@/components/ui';
 import { DesignerClient } from '@/components/floorplan';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Floor plan' };
 export default async function FloorPlanPage({ params }: { params: { id: string } }) {
   const s = await requireStaffPage('events.view');
   const plan = await getPlan(params.id).catch(() => null); if (!plan) notFound();

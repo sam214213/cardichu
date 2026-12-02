@@ -10,6 +10,7 @@ import { ActionButton } from '@/components/ui/client';
 import { RefundPanel, TransferPanel } from '@/components/admin/forms';
 import { dateTime, money } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Order' };
 export default async function OrderDetail({ params }: { params: { id: string } }) {
   const s = await requireStaffPage('orders.view');
   const d = await getOrderDetail(params.id).catch(() => null); if (!d) notFound();
@@ -35,7 +36,7 @@ export default async function OrderDetail({ params }: { params: { id: string } }
           </Card>
           <section><h2 className="text-lg font-bold mb-2">Tables</h2><Card pad={false} className="overflow-x-auto"><table className="table-base"><thead><tr><th>Table</th><th>Event</th><th>Status</th><th className="text-right">Paid (after discounts)</th></tr></thead><tbody>
             {d.reservations.map((r) => <tr key={r.id}><td className="font-medium">{r.label}</td><td>{r.eventName}</td><td><StatusBadge status={r.status} /></td><td className="text-right tabular">{money(r.amountPaidCents)}</td></tr>)}</tbody></table></Card></section>
-          {refundRows.length > 0 && <section><h2 className="text-lg font-bold mb-2">Refund history</h2><ul className="text-sm space-y-1">{refundRows.map((r) => <li key={r.id}>{dateTime(r.createdAt)} · {money(r.amountCents)} to {r.destination} · {r.reason}{r.overrideReason ? ` (override: ${r.overrideReason})` : ''}</li>)}</ul></section>}
+          {refundRows.length > 0 && <section><h2 className="text-lg font-bold mb-2">Refund history</h2><ul className="text-sm space-y-1">{refundRows.map((r) => <li key={r.id}>{dateTime(r.createdAt, d.event.timezone)} ·{money(r.amountCents)} to {r.destination} · {r.reason}{r.overrideReason ? ` (override: ${r.overrideReason})` : ''}</li>)}</ul></section>}
         </div>
         <aside className="space-y-6">
           {s.permissions.has('refunds.manage') && ['paid', 'partially_refunded'].includes(d.order.status) && <Card><p className="font-semibold mb-3">Refund</p><RefundPanel orderId={d.order.id} reservations={d.reservations} remainingCents={d.order.totalCents - d.order.refundedCents} /></Card>}

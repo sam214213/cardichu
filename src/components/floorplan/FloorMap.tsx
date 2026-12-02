@@ -70,15 +70,29 @@ export const FloorMap = forwardRef<FloorMapHandle, {
     return { scale: s, x: c.x - ((c.x - v.x) / v.scale) * s, y: c.y - ((c.y - v.y) / v.scale) * s };
   });
   const lastPinch = useRef<number | null>(null);
+  // The map sits inside scrolling pages: a plain wheel scrolls the page (it used to zoom and trap the scroll);
+  // Ctrl/⌘ + wheel or a trackpad pinch (sent as ctrl + wheel) zooms. A short hint explains this.
+  const [wheelHint, setWheelHint] = useState(false);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(hintTimer.current), []);
+  const zoomKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+  // Touch: while the whole floor is in view a vertical swipe scrolls the page; once zoomed in, swipes pan the map.
+  const zoomedIn = !!view && view.scale > Math.min(size.w / (p.widthFt + 4), size.h / (p.lengthFt + 4)) * 1.02;
   const objs = useMemo(() => [...p.document.objects].sort((a, b) => a.z - b.z), [p.document.objects]);
   const selected = new Set(p.selectedIds ?? []), highlight = new Set(p.highlightIds ?? []);
   const clickable = (t?: MapTableState) => !!t && (p.mode === 'guest' ? !!t.vendor : p.mode === 'staff' ? true : t.status === 'available' || t.mine === 'held' || p.mode === 'pick');
 
   return (
-    <div ref={wrap} className="relative w-full select-none touch-none rounded-card overflow-hidden bg-[#FBFBFD] border border-line" style={{ height: size.h }}>
+    <div ref={wrap} className={`relative w-full select-none ${zoomedIn ? 'touch-none' : 'touch-pan-y'} rounded-card overflow-hidden bg-[#FBFBFD] border border-line`} style={{ height: size.h }}>
       {view && <Stage ref={stage} width={size.w} height={size.h} scaleX={view.scale} scaleY={view.scale} x={view.x} y={view.y} draggable
         onDragEnd={(e) => { if (e.target === stage.current) setView((v) => v && { ...v, x: e.target.x(), y: e.target.y() }); }}
-        onWheel={(e) => { e.evt.preventDefault(); const ptr = stage.current!.getPointerPosition()!; zoom(e.evt.deltaY > 0 ? 1 / 1.12 : 1.12, ptr); }}
+        onWheel={(e) => {
+          if (!e.evt.ctrlKey && !e.evt.metaKey) {
+            setWheelHint(true); clearTimeout(hintTimer.current); hintTimer.current = setTimeout(() => setWheelHint(false), 1500);
+            return; // let the page scroll
+          }
+          e.evt.preventDefault(); const ptr = stage.current!.getPointerPosition()!; zoom(e.evt.deltaY > 0 ? 1 / 1.12 : 1.12, ptr);
+        }}
         onTouchMove={(e) => { const t = e.evt.touches; if (t.length !== 2) return; e.evt.preventDefault(); stage.current!.stopDrag(); const d = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); if (lastPinch.current) zoom(d / lastPinch.current); lastPinch.current = d; }}
         onTouchEnd={() => { lastPinch.current = null; }}>
         <Layer>
@@ -99,6 +113,7 @@ export const FloorMap = forwardRef<FloorMapHandle, {
           })}
         </Layer>
       </Stage>}
+      {wheelHint && <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none" aria-hidden><span className="rounded-full bg-ink/80 text-white text-xs px-3 py-1.5">Hold {zoomKey} and scroll to zoom the map</span></div>}
       <div className="absolute right-3 top-3 flex flex-col gap-1">
         {[['+', () => zoom(1.25)], ['−', () => zoom(0.8)], ['⤢', () => setView(fit(size.w, size.h))]].map(([l, f]) => (
           <button key={l as string} onClick={f as () => void} className="w-9 h-9 rounded-[8px] bg-white border border-line shadow-sm text-lg hover:border-ink/30" aria-label={l === '+' ? 'Zoom in' : l === '−' ? 'Zoom out' : 'Fit to screen'}>{l as string}</button>

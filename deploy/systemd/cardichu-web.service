@@ -1,4 +1,5 @@
 # Installed to /etc/systemd/system by deploy/remote-deploy.sh on every deploy (only rewritten when it changes).
+# remote-deploy.sh adapts the paths and the port for other environments on the same host (e.g. staging on 3001).
 [Unit]
 Description=Cardichu web (Next.js)
 After=network-online.target postgresql.service
@@ -10,7 +11,8 @@ User=ubuntu
 WorkingDirectory=/opt/cardichu/current
 EnvironmentFile=/opt/cardichu/.env
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/npm run start
+# Only reachable through nginx: listen on loopback, not on every interface.
+ExecStart=/opt/cardichu/current/node_modules/.bin/next start -H 127.0.0.1 -p 3000
 Restart=always
 RestartSec=3
 TimeoutStopSec=30

@@ -3,6 +3,7 @@ import * as r from '@/server/services/reports';
 import { ButtonLink, Card, PageHeader } from '@/components/ui';
 import { money, shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Reports' };
 function Section({ title, kind, children }: { title: string; kind: string; children: React.ReactNode }) {
   return <section className="mb-8"><div className="flex justify-between items-end mb-2"><h2 className="text-lg font-bold">{title}</h2><ButtonLink size="sm" variant="secondary" href={`/api/v1/admin/reports/${kind}?format=csv`}>CSV</ButtonLink></div><Card pad={false} className="overflow-x-auto">{children}</Card></section>;
 }

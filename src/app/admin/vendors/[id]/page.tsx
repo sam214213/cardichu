@@ -9,6 +9,7 @@ import { ActionButton } from '@/components/ui/client';
 import { VendorStaffPanel } from '@/components/admin/forms';
 import { dateTime, money, shortDate } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Vendor' };
 export default async function VendorDetail({ params }: { params: { id: string } }) {
   const s = await requireStaffPage('vendors.view');
   const h = await vendorHistory(params.id).catch(() => null); if (!h) notFound();

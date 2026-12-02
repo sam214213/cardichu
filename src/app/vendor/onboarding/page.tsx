@@ -3,6 +3,7 @@ import { requireVendorPage } from '@/server/page-auth';
 import { Card, PageHeader } from '@/components/ui';
 import { ProfileForm } from '@/components/vendor/forms';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Set up your business' };
 export default async function Onboarding() {
   const v = await requireVendorPage({ needsBusiness: false });
   if (v.vendorId) redirect('/vendor');

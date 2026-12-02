@@ -9,6 +9,7 @@ import { ActionButton } from '@/components/ui/client';
 import { AnnouncementForm, AutomationRow, BlastComposer, RunJobsButton } from '@/components/admin/forms';
 import { dateTime } from '@/shared/format';
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Communications' };
 export default async function Comms() {
   const s = await requireStaffPage('comms.manage');
   const evs = await db.select({ id: events.id, name: events.name }).from(events).where(inArray(events.status, ['published', 'sales_open', 'sold_out', 'completed']));

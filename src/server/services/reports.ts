@@ -63,7 +63,7 @@ export async function occupancy() {
 
 export async function refundsAndCredits() {
   return q<{ month: string; card: number; credit: number; credit_used: number }>(sql`
-    with m as (select to_char(date_trunc('month', created_at), 'YYYY-MM') month, destination, amount_cents from refunds)
+    with m as (select to_char(date_trunc('month', created_at), 'YYYY-MM') as month, destination, amount_cents from refunds)
     select month, coalesce(sum(amount_cents) filter (where destination = 'card'),0)::int card, coalesce(sum(amount_cents) filter (where destination = 'credit'),0)::int credit,
       (select coalesce(-sum(amount_cents),0)::int from credit_ledger l where l.amount_cents < 0 and to_char(date_trunc('month', l.created_at), 'YYYY-MM') = m.month) credit_used
     from m group by month order by month desc`);
