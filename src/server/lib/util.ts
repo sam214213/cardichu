@@ -10,6 +10,17 @@ export function orderNumber() {
 }
 export const appUrl = (path = '') => `${(process.env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')}${path}`;
 
+/**
+ * Client IP for rate limits and audit entries. Prefers X-Real-IP, which the nginx config in deploy/ sets to the TCP
+ * peer address (proxy_set_header replaces whatever the client sent, so it can't be spoofed). The left-most
+ * X-Forwarded-For entry is client-controlled, because nginx appends to it, so it is only a fallback.
+ */
+export function clientIpFrom(h: { get(name: string): string | null }): string | null {
+  const real = h.get('x-real-ip')?.trim();
+  if (real) return real;
+  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
+}
+
 /** Simple in-memory fixed-window rate limiter. Single-instance only: swap for Redis when scaling out. */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 export function rateLimit(key: string, limit: number, windowMs: number) {

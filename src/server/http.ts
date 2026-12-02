@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ZodError, type ZodTypeAny, type z } from 'zod';
 import { AppError, forbidden, unauthorized } from '@/server/lib/errors';
+import { clientIpFrom } from '@/server/lib/util';
 import { currentStaff, currentVendor } from '@/server/auth/session';
 import type { StaffActor, VendorActor } from '@/server/auth/actors';
 import type { Permission } from '@/shared/permissions';
@@ -61,7 +62,7 @@ export function handler<S extends ZodTypeAny | undefined = undefined>(
         const raw = await req.json().catch(() => { throw new AppError(400, 'bad_json', 'Request body must be JSON.'); });
         body = opts.body.parse(raw);
       }
-      const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+      const ip = clientIpFrom(req.headers);
       const result = await fn({ req, params: route.params ?? {}, body: body as never, query: req.nextUrl.searchParams, staff, vendor, ip });
       if (result instanceof Response) return result;
       return NextResponse.json({ data: result ?? null });

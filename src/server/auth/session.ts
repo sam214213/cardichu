@@ -3,6 +3,7 @@ import { and, eq, gt, lt } from 'drizzle-orm';
 import { db } from '@/server/db/client';
 import { sessions } from '@/server/db/schema';
 import { randomToken, sha256 } from '@/server/lib/crypto';
+import { clientIpFrom } from '@/server/lib/util';
 import { loadStaffActor, loadVendorActor } from './rbac';
 import type { StaffActor, VendorActor } from './actors';
 
@@ -61,6 +62,5 @@ export async function revokeUserSessions(userId: string) { await db.delete(sessi
 export async function purgeExpiredSessions() { await db.delete(sessions).where(lt(sessions.expiresAt, new Date())); }
 
 export function clientIp() {
-  const h = headers();
-  return h.get('x-forwarded-for')?.split(',')[0]?.trim() ?? h.get('x-real-ip') ?? null;
+  return clientIpFrom(headers());
 }

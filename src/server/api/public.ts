@@ -8,12 +8,16 @@ import { mapChangeStream } from '@/server/services/realtime';
 import { publicVendor } from '@/server/services/vendors';
 import { readUpload } from '@/server/services/files';
 import { unsubscribe } from '@/server/services/comms';
+import { healthResponse } from '@/server/services/health';
 import { db } from '@/server/db/client';
 import { vendorDocuments } from '@/server/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { notFound } from '@/server/lib/errors';
 
 export const publicRoutes = [
+  // Liveness + readiness (database reachable, config sane) and the running revision. Used by the deploy pipeline,
+  // Docker HEALTHCHECK and uptime monitors. 200 when healthy, 503 otherwise.
+  route({ method: 'GET', path: 'health', auth: 'none', summary: 'Health check', fn: async () => healthResponse() }),
   route({ method: 'GET', path: 'events', auth: 'none', fn: async ({ query }) => listPublicEvents({ q: query.get('q') ?? undefined, state: query.get('state') ?? undefined, from: query.get('from') ? new Date(query.get('from')!) : undefined, to: query.get('to') ? new Date(query.get('to')!) : undefined }) }),
   route({ method: 'GET', path: 'events/:slug', auth: 'none', fn: async ({ params }) => {
     const { event, venue } = await getEventBySlug(params.slug);
