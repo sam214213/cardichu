@@ -1,0 +1,70 @@
+# Local stack with production builds: Postgres 16, one-off migrations, web (Next.js standalone) and the job worker.
+#
+#   cp .env.example .env            # set APP_SECRET to 32+ random characters
+#   docker compose up --build       # http://localhost:3000
+#   docker compose run --rm migrate npx tsx scripts/seed.ts     # optional SAMPLE data
+#   docker compose down             # add -v to delete the database and uploads volumes
+#
+# Postgres is only published on 127.0.0.1:${DB_PORT:-5434}. The password below is a local development default,
+# not a production secret; set POSTGRES_PASSWORD in .env to change it.
+name: cardichu
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://cardichu:${POSTGRES_PASSWORD:-cardichu}@db:5432/cardichu
+  APP_SECRET: ${APP_SECRET:?Set APP_SECRET (32+ random characters) in .env}
+  APP_URL: ${APP_URL:-http://localhost:3000}
+  STAFF_REQUIRE_2FA: ${STAFF_REQUIRE_2FA:-false}
+  PAYMENT_PROVIDER: dev
+  EMAIL_PROVIDER: dev-outbox
+  STORAGE_DIR: /app/storage/uploads
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cardichu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cardichu}
+      POSTGRES_DB: cardichu
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DB_PORT:-5434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cardichu -d cardichu"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: { context: ., target: tools }
+    image: cardichu-tools:local
+    command: ["npx", "tsx", "scripts/migrate.ts"]
+    environment: *app-env
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  web:
+    build: { context: ., target: web }
+    image: cardichu-web:local
+    environment: *app-env
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - uploads:/app/storage/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  worker:
+    image: cardichu-tools:local
+    command: ["npx", "tsx", "scripts/worker.ts"]
+    environment: *app-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  uploads:
