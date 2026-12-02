@@ -30,5 +30,19 @@ test.describe('phone layout', () => {
     await page.waitForURL('**/vendor');
     await expect(page.getByRole('heading', { name: 'Slab City Collectibles' })).toBeVisible();
     expect(await page.evaluate(fitsScreen)).toBe(true);
+
+    // The menu has its own row: every link is fully on screen and on one line. It used to be squeezed next to
+    // "Sign out", wrapping "Book a show" over three lines and pushing the last links off-screen.
+    const width = page.viewportSize()!.width;
+    const links = await page.locator('header nav').first().getByRole('link').all();
+    expect(links.length).toBeGreaterThanOrEqual(3);
+    for (const link of links) {
+      const name = await link.textContent();
+      const box = (await link.boundingBox())!;
+      expect(box.x, `${name} starts on screen`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${name} ends on screen`).toBeLessThanOrEqual(width);
+      expect(box.height, `${name} is on one line`).toBeLessThan(30);
+    }
+    expect((await page.getByRole('button', { name: 'Sign out' }).boundingBox())!.height, 'Sign out is on one line').toBeLessThan(30);
   });
 });
