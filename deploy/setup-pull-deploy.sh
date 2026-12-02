@@ -3,43 +3,48 @@
 # GitHub's runners can't reach the host over SSH (the AWS security group only admits the owner's IP), so CI uploads
 # each release over HTTPS instead and the host installs it. Run this from a machine that can SSH to the host:
 #
-#   deploy/setup-pull-deploy.sh <host> <ssh-key.pem>
+#   deploy/setup-pull-deploy.sh <host> <ssh-key.pem> [<owner>/<repo>]     (repo defaults to the git remote "origin")
 #
 # On the host it:
 #   - installs the deploy receiver (deploy/receiver/) as the systemd service cardichu-deploy-receiver, on 127.0.0.1:9100
-#   - writes /etc/cardichu/deploy-receiver.json: production, plus staging if deploy/setup-staging.sh created it
-#   - creates a random shared secret per environment in /etc/cardichu/deploy-<env>.secret (an existing one is kept)
+#   - writes /etc/cardichu/deploy-receiver.json: production, plus staging if deploy/setup-staging.sh created it. CI
+#     authenticates with GitHub Actions OIDC tokens, accepted only for that repository, the matching GitHub
+#     environment, refs/heads/main and .github/workflows/deploy.yml. Nothing secret has to be stored in GitHub.
+#   - creates a random shared secret per environment in /etc/cardichu/deploy-<env>.secret (an existing one is kept),
+#     for manual deploys with `DEPLOY_WEBHOOK_SECRET=... node deploy/push-release.mjs`
 #   - routes POST https://<host>/__deploy to the receiver in every Cardichu nginx site, rate-limited
 #   - makes nginx set X-Real-IP itself, so clients can't forge the address the app rate-limits logins by
 # nginx changes are checked with `nginx -t`; if the check fails the previous files are restored.
-#
-# Then give GitHub each environment's secret without printing it (where `gh` is signed in), for example:
-#   ssh -i <key> ubuntu@<host> 'sudo cat /etc/cardichu/deploy-production.secret' \
-#     | gh secret set DEPLOY_WEBHOOK_SECRET --env production --repo <owner>/<repo>
 set -Eeuo pipefail
-HOST=${1:?usage: deploy/setup-pull-deploy.sh <host> <ssh-key.pem>}
-KEY=${2:?usage: deploy/setup-pull-deploy.sh <host> <ssh-key.pem>}
+HOST=${1:?usage: deploy/setup-pull-deploy.sh <host> <ssh-key.pem> [<owner>/<repo>]}
+KEY=${2:?usage: deploy/setup-pull-deploy.sh <host> <ssh-key.pem> [<owner>/<repo>]}
 cd "$(dirname "$0")/.."
+REPO=${3:-$(git remote get-url origin 2>/dev/null | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')}
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "pass the GitHub repository as owner/name (got '$REPO')" >&2; exit 1; }
+echo "GitHub repository allowed to deploy: $REPO"
 
-scp -q -i "$KEY" -o BatchMode=yes deploy/receiver/server.mjs deploy/receiver/protocol.mjs \
+scp -q -i "$KEY" -o BatchMode=yes deploy/receiver/server.mjs deploy/receiver/protocol.mjs deploy/receiver/github-oidc.mjs \
   deploy/receiver/cardichu-deploy-receiver.service "ubuntu@$HOST:/tmp/"
 
-ssh -i "$KEY" -o BatchMode=yes "ubuntu@$HOST" 'bash -s' <<'REMOTE'
+ssh -i "$KEY" -o BatchMode=yes "ubuntu@$HOST" "GITHUB_REPOSITORY=$REPO bash -s" <<'REMOTE'
 set -Eeuo pipefail
 log() { printf '[pull-deploy] %s\n' "$*"; }
 
 # 1. Receiver code and config
 sudo install -d -m 0755 /opt/cardichu-receiver
-sudo install -m 0644 /tmp/server.mjs /tmp/protocol.mjs /opt/cardichu-receiver/
+sudo install -m 0644 /tmp/server.mjs /tmp/protocol.mjs /tmp/github-oidc.mjs /opt/cardichu-receiver/
 sudo install -d -m 0750 -o root -g ubuntu /etc/cardichu
 envs=(production)
-cfg='"production": { "secretFile": "/etc/cardichu/deploy-production.secret", "appRoot": "/opt/cardichu", "appPort": 3000, "servicePrefix": "cardichu" }'
-if [ -d /opt/cardichu-staging ]; then
-  envs+=(staging)
-  cfg+=', "staging": { "secretFile": "/etc/cardichu/deploy-staging.secret", "appRoot": "/opt/cardichu-staging", "appPort": 3001, "servicePrefix": "cardichu-staging" }'
-fi
-printf '{\n  "listen": { "host": "127.0.0.1", "port": 9100 },\n  "spoolDir": "/var/lib/cardichu-deploy",\n  "maxBytes": 20971520,\n  "environments": { %s }\n}\n' "$cfg" \
+[ -d /opt/cardichu-staging ] && envs+=(staging)
+environment() { # name root port prefix
+  printf '"%s": { "appRoot": "%s", "appPort": %s, "servicePrefix": "%s", "secretFile": "/etc/cardichu/deploy-%s.secret",\n' "$1" "$2" "$3" "$4" "$1"
+  printf '      "github": { "repository": "%s", "environment": "%s", "ref": "refs/heads/main", "workflow": ".github/workflows/deploy.yml" } }' "$GITHUB_REPOSITORY" "$1"
+}
+cfg=$(environment production /opt/cardichu 3000 cardichu)
+[ -d /opt/cardichu-staging ] && cfg+=$',\n    '$(environment staging /opt/cardichu-staging 3001 cardichu-staging)
+printf '{\n  "listen": { "host": "127.0.0.1", "port": 9100 },\n  "spoolDir": "/var/lib/cardichu-deploy",\n  "maxBytes": 20971520,\n  "oidc": { "audience": "cardichu-deploy" },\n  "environments": {\n    %s\n  }\n}\n' "$cfg" \
   | sudo install -m 0640 -o root -g ubuntu /dev/stdin /etc/cardichu/deploy-receiver.json
+node -e 'JSON.parse(require("fs").readFileSync(0, "utf8"))' < <(sudo cat /etc/cardichu/deploy-receiver.json) || { log "generated config is not valid JSON"; exit 1; }
 for env in "${envs[@]}"; do
   f=/etc/cardichu/deploy-$env.secret
   if ! sudo test -s "$f"; then
@@ -51,7 +56,7 @@ log "environments: ${envs[*]}"
 
 # 2. Service
 sudo install -m 0644 /tmp/cardichu-deploy-receiver.service /etc/systemd/system/cardichu-deploy-receiver.service
-rm -f /tmp/server.mjs /tmp/protocol.mjs /tmp/cardichu-deploy-receiver.service
+rm -f /tmp/server.mjs /tmp/protocol.mjs /tmp/github-oidc.mjs /tmp/cardichu-deploy-receiver.service
 sudo systemctl daemon-reload
 sudo systemctl enable cardichu-deploy-receiver >/dev/null 2>&1
 sudo systemctl restart cardichu-deploy-receiver
@@ -122,4 +127,4 @@ sudo systemctl reload nginx
 sudo rm -rf "$backup"
 log "nginx reloaded"
 REMOTE
-echo "Done. Next: put each environment's secret into GitHub (see the comment at the top of this script)."
+echo "Done. CI deploys authenticate with GitHub OIDC; no secret needs to be copied into GitHub."

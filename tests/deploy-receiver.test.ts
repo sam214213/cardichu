@@ -1,14 +1,17 @@
-// The signed pull-deploy: the CI job (deploy/push-release.mjs) uploads a release over HTTPS and the server
-// (deploy/receiver/server.mjs) only installs it if the signature, timestamp and checksum all check out.
+// The pull-deploy: the CI job (deploy/push-release.mjs) uploads a release over HTTPS and the server
+// (deploy/receiver/server.mjs) only installs it if the credentials, timestamp and checksum all check out. CI
+// authenticates with a GitHub Actions OIDC token; manual deploys can sign with a shared secret.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign as rsaSign, type KeyObject } from 'node:crypto';
+import http from 'node:http';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { HEADER, RESULT_PREFIX, parseFields, sign, verify, type SignedFields } from '../deploy/receiver/protocol.mjs';
 import { createReceiver, type DeployJob } from '../deploy/receiver/server.mjs';
-import { pushRelease } from '../deploy/push-release.mjs';
+import { githubActionsToken, pushRelease } from '../deploy/push-release.mjs';
+import { githubKeyStore, verifyGithubToken } from '../deploy/receiver/github-oidc.mjs';
 
 const REV = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 // Each test signs its own revision: identical fields signed in the same second are, correctly, refused as a replay.
@@ -24,6 +27,27 @@ const releaseBytes = readFileSync(release);
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const quiet = { write: () => true };
 
+// A stand-in for GitHub's OIDC signing key: tokens are minted exactly like GitHub's (RS256 JWTs with its claims).
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const otherKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+const REPO = 'cardichu-org/cardichu';
+const nowS = () => Math.floor(Date.now() / 1000);
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+function mint(claims: Record<string, unknown>, opts: { kid?: string; key?: KeyObject; alg?: string } = {}) {
+  const input = `${b64({ alg: opts.alg ?? 'RS256', typ: 'JWT', kid: opts.kid ?? 'gh-key-1' })}.${b64(claims)}`;
+  return `${input}.${rsaSign('RSA-SHA256', Buffer.from(input), opts.key ?? privateKey).toString('base64url')}`;
+}
+function ghClaims(environment: string, revision: string, over: Record<string, unknown> = {}) {
+  const t = nowS();
+  return {
+    iss: 'https://token.actions.githubusercontent.com', aud: 'cardichu-deploy', sub: `repo:${REPO}:environment:${environment}`,
+    repository: REPO, environment, ref: 'refs/heads/main', sha: revision, event_name: 'push', run_id: '123',
+    job_workflow_ref: `${REPO}/.github/workflows/deploy.yml@refs/heads/main`, jti: randomUUID(), iat: t, nbf: t, exp: t + 300,
+    ...over,
+  };
+}
+const github = (environment: string) => ({ repository: REPO, environment, ref: 'refs/heads/main', workflow: '.github/workflows/deploy.yml' });
+
 let jobs: DeployJob[] = [];
 let exitCode = 0;
 let gate: Promise<void> | null = null;
@@ -34,12 +58,14 @@ const server = createReceiver(
     spoolDir: spool,
     maxBytes: 1024 * 1024,
     environments: {
-      staging: { secretFile: path.join(dir, 'staging.secret'), appRoot: '/opt/cardichu-staging', appPort: 3001, servicePrefix: 'cardichu-staging' },
-      production: { secretFile: path.join(dir, 'production.secret'), appRoot: '/opt/cardichu', appPort: 3000, servicePrefix: 'cardichu' },
+      staging: { secretFile: path.join(dir, 'staging.secret'), github: github('staging'), appRoot: '/opt/cardichu-staging', appPort: 3001, servicePrefix: 'cardichu-staging' },
+      production: { secretFile: path.join(dir, 'production.secret'), github: github('production'), appRoot: '/opt/cardichu', appPort: 3000, servicePrefix: 'cardichu' },
+      'secret-only': { secretFile: path.join(dir, 'staging.secret'), appRoot: '/opt/x', appPort: 3009, servicePrefix: 'x' },
     },
   },
   {
     log: () => {},
+    getKey: async (kid) => (kid === 'gh-key-1' ? publicKey : null),
     runDeploy: async (job, write) => {
       jobs.push(job);
       if (sha(readFileSync(job.tgz)) !== sha(releaseBytes)) throw new Error('stored upload differs from the release');
@@ -219,5 +245,98 @@ describe('deploy receiver', () => {
     const big = randomBytes(1024 * 1024 + 1);
     expect((await post(big, signed(big, { revision: rev(10) }).headers)).status).toBe(413);
     expect(jobs).toEqual([]);
+  });
+});
+
+describe('deploy receiver with GitHub Actions OIDC (how CI deploys: no stored secret)', () => {
+  async function oidcPost(token: string, over: Partial<SignedFields> = {}) {
+    const fields = { environment: 'production', revision: rev(100), timestamp: nowS(), allowDestructive: false, ...over };
+    return post(releaseBytes, {
+      [HEADER.environment]: fields.environment,
+      [HEADER.revision]: fields.revision,
+      [HEADER.timestamp]: String(fields.timestamp),
+      [HEADER.contentSha256]: sha(releaseBytes),
+      [HEADER.allowDestructive]: fields.allowDestructive ? '1' : '0',
+      authorization: `Bearer ${token}`,
+    });
+  }
+
+  it('deploys with a token GitHub issued for this repository, environment, branch, workflow and commit', async () => {
+    let log = '';
+    const result = await pushRelease({ file: release, revision: rev(101), environment: 'production', url, oidcToken: mint(ghClaims('production', rev(101))), out: { write: (t: string) => (log += t) } });
+    expect(result).toEqual({ ok: true, status: 200 });
+    expect(log).toContain('authenticated by GitHub Actions run 123 (push)');
+    expect(jobs[0]).toMatchObject({ environment: 'production', revision: rev(101), settings: { appRoot: '/opt/cardichu' } });
+  });
+
+  it('refuses tokens for another repository, environment, branch, workflow or commit', async () => {
+    const cases: [string, Record<string, unknown>][] = [
+      ['repository', { repository: 'someone/fork' }],
+      ['environment', { environment: 'staging' }], // a staging token can't deploy production
+      ['ref', { ref: 'refs/heads/feature' }],
+      ['workflow', { job_workflow_ref: `${REPO}/.github/workflows/other.yml@refs/heads/main` }],
+      ['commit', { sha: rev(999) }],
+    ];
+    for (const [what, over] of cases) {
+      const res = await oidcPost(mint(ghClaims('production', rev(102), over)), { revision: rev(102) });
+      expect(res.status, what).toBe(401);
+      expect(res.text, what).toContain(what === 'ref' ? 'ref refs/heads/feature' : what);
+    }
+    expect(jobs).toEqual([]);
+  });
+
+  it('refuses forged, expired, wrong-audience, unknown-key and unsigned tokens', async () => {
+    const r = rev(103);
+    const forged = await oidcPost(mint(ghClaims('production', r), { key: otherKey }), { revision: r });
+    expect([forged.status, forged.text]).toEqual([401, 'token signature is invalid\n']);
+    expect((await oidcPost(mint(ghClaims('production', r, { exp: nowS() - 600 })), { revision: r })).text).toMatch(/expired/);
+    expect((await oidcPost(mint(ghClaims('production', r, { aud: 'sts.amazonaws.com' })), { revision: r })).text).toMatch(/audience/);
+    expect((await oidcPost(mint(ghClaims('production', r, { iss: 'https://evil.example' })), { revision: r })).text).toMatch(/not issued by GitHub/);
+    expect((await oidcPost(mint(ghClaims('production', r), { kid: 'nope' }), { revision: r })).text).toMatch(/unknown key/);
+    const unsigned = `${b64({ alg: 'none', typ: 'JWT', kid: 'gh-key-1' })}.${b64(ghClaims('production', r))}.x`;
+    expect((await oidcPost(unsigned, { revision: r })).text).toMatch(/RS256/);
+    expect((await oidcPost('not-a-token', { revision: r })).status).toBe(401);
+    expect(jobs).toEqual([]);
+  });
+
+  it('refuses to replay a token, and allows destructive migrations only from a manual run', async () => {
+    const token = mint(ghClaims('production', rev(104)));
+    expect((await oidcPost(token, { revision: rev(104) })).status).toBe(200);
+    expect((await oidcPost(token, { revision: rev(104) })).status).toBe(409);
+    const pushed = await oidcPost(mint(ghClaims('production', rev(105))), { revision: rev(105), allowDestructive: true });
+    expect(pushed.status).toBe(401);
+    expect(pushed.text).toMatch(/manual \(workflow_dispatch\) run/);
+    const manual = await oidcPost(mint(ghClaims('production', rev(106), { event_name: 'workflow_dispatch' })), { revision: rev(106), allowDestructive: true });
+    expect(manual.status).toBe(200);
+    expect(jobs.map((j) => j.allowDestructive)).toEqual([false, true]);
+  });
+
+  it('only accepts the kind of credentials an environment is configured for', async () => {
+    expect((await oidcPost(mint(ghClaims('secret-only', rev(107))), { environment: 'secret-only', revision: rev(107) })).text).toMatch(/OIDC is not enabled/);
+    expect((await post(releaseBytes, { ...signed(releaseBytes, { revision: rev(108) }).headers, [HEADER.signature]: '' })).text).toMatch(/missing credentials/);
+  });
+});
+
+describe('GitHub OIDC helpers', () => {
+  it('fetches and caches GitHub signing keys, refetching for an unknown key at most once a minute', async () => {
+    const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'gh-key-1', alg: 'RS256', use: 'sig' };
+    let fetches = 0;
+    const getKey = githubKeyStore({ jwksUrl: 'https://example.test/jwks', fetchImpl: (async () => { fetches++; return new Response(JSON.stringify({ keys: [jwk] })); }) as typeof fetch });
+    const claims = await verifyGithubToken(mint(ghClaims('production', rev(110))), { getKey });
+    expect(claims.sha).toBe(rev(110));
+    expect(await getKey('gh-key-1')).not.toBeNull();
+    expect(await getKey('rotated-key')).toBeNull();
+    expect(fetches).toBe(1);
+  });
+
+  it('asks the Actions runtime for a token with the receiver audience', async () => {
+    let seen = '';
+    const runtime = http.createServer((req, res) => { seen = `${req.url} ${req.headers.authorization}`; res.end(JSON.stringify({ value: 'the-token' })); });
+    await new Promise<void>((resolve) => runtime.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(runtime.address() as AddressInfo).port}/token?api-version=2.0`;
+    expect(await githubActionsToken(undefined, { ACTIONS_ID_TOKEN_REQUEST_URL: base, ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'runtime' })).toBe('the-token');
+    expect(seen).toBe('/token?api-version=2.0&audience=cardichu-deploy bearer runtime');
+    expect(await githubActionsToken(undefined, {})).toBeNull();
+    await new Promise((resolve) => runtime.close(resolve));
   });
 });

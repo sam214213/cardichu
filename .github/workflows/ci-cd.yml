@@ -357,11 +357,13 @@ jobs:
       needs.ci-passed.result == 'success' && (
         (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true') ||
         (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'))
+    permissions:
+      contents: read
+      id-token: write # deploy.yml authenticates to the server with GitHub's OIDC token
     uses: ./.github/workflows/deploy.yml
     with:
       environment: staging
       allow_destructive_migrations: ${{ inputs.allow_destructive_migrations == true }}
-    secrets: inherit
 
   smoke-staging:
     name: Smoke tests on staging
@@ -424,8 +426,10 @@ jobs:
       (needs.smoke-staging.result == 'success' || needs.smoke-staging.result == 'skipped') && (
         github.event_name == 'push' ||
         (github.event_name == 'workflow_dispatch' && inputs.environment == 'production'))
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/deploy.yml
     with:
       environment: production
       allow_destructive_migrations: ${{ inputs.allow_destructive_migrations == true }}
-    secrets: inherit

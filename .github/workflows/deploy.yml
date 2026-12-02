@@ -2,13 +2,16 @@
 #
 # Uploads the release tarball built and tested in the calling run to the environment's deploy receiver over HTTPS
 # (deploy/receiver/server.mjs behind nginx at /__deploy). GitHub's runners can't reach the server over SSH (its AWS
-# security group only admits the owner's IP), so this job doesn't use SSH. The upload is signed with the environment's
-# DEPLOY_WEBHOOK_SECRET. The server checks the signature and checksum, runs that release's deploy/remote-deploy.sh
-# (migration guard, migrate, atomic switch, health check, automatic rollback) and streams the log into this job.
-# Afterwards the job checks from the outside that the public URL serves exactly this commit.
+# security group only admits the owner's IP), so this job doesn't use SSH.
 #
-# Per GitHub environment (Settings -> Environments -> staging / production):
-#   secret    DEPLOY_WEBHOOK_SECRET  shared secret, the same value as /etc/cardichu/deploy-<environment>.secret
+# No deploy secret is stored in GitHub: the job authenticates with a short-lived OIDC token that GitHub signs for it
+# (permissions: id-token: write). The receiver checks GitHub's signature and that the token is for this repository,
+# this environment, the main branch, this workflow and exactly the commit being deployed. It then checks the upload's
+# checksum, runs that release's deploy/remote-deploy.sh (migration guard, migrate, atomic switch, health check,
+# automatic rollback) and streams the log into this job. Afterwards the job checks from the outside that the public
+# URL serves exactly this commit.
+#
+# Per GitHub environment (Settings -> Environments -> staging / production, each limited to main):
 #   variable  DEPLOY_WEBHOOK_URL     the receiver, e.g. https://18-118-15-143.sslip.io/__deploy
 #   variable  PUBLIC_URL             public base URL checked after the deploy, e.g. https://18-118-15-143.sslip.io
 # Server side: deploy/setup-pull-deploy.sh, and deploy/setup-staging.sh for a staging copy on the same host.
@@ -27,6 +30,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # the OIDC token that proves to the server which repository, environment and commit this is
 
 jobs:
   deploy:
@@ -48,13 +52,10 @@ jobs:
       PUBLIC_URL: ${{ vars.PUBLIC_URL }}
     steps:
       - name: Check the environment is configured
-        env:
-          HAS_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET != '' }}
         run: |
           missing=()
           [ -n "$DEPLOY_WEBHOOK_URL" ] || missing+=("variable DEPLOY_WEBHOOK_URL")
           [ -n "$PUBLIC_URL" ] || missing+=("variable PUBLIC_URL")
-          [ "$HAS_SECRET" = true ] || missing+=("secret DEPLOY_WEBHOOK_SECRET")
           if [ ${#missing[@]} -gt 0 ]; then
             echo "::error title=Deploy not configured::GitHub environment '$DEPLOY_ENV' is missing: ${missing[*]}. Nothing was deployed."
             exit 1
@@ -77,11 +78,10 @@ jobs:
         run: |
           test "$(tar -xzOf release/cardichu-release.tgz REVISION)" = "$GITHUB_SHA"
           # The uploader comes from the release itself, so it always speaks this revision's receiver protocol.
-          tar -xzf release/cardichu-release.tgz -C release deploy/push-release.mjs deploy/receiver/protocol.mjs
+          tar -xzf release/cardichu-release.tgz -C release deploy/push-release.mjs deploy/receiver/protocol.mjs deploy/receiver/github-oidc.mjs
 
       - name: Upload to the server and install (migrate, switch, health check, rollback on failure)
         env:
-          DEPLOY_WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
           ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive_migrations && '1' || '0' }}
         run: node release/deploy/push-release.mjs release/cardichu-release.tgz "$GITHUB_SHA" "$DEPLOY_ENV"
 
