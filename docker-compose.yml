@@ -1,7 +1,7 @@
 # Local stack with production builds: Postgres 16, one-off migrations, web (Next.js standalone) and the job worker.
 #
 #   cp .env.example .env            # set APP_SECRET to 32+ random characters
-#   docker compose up --build       # http://localhost:3000
+#   REVISION=$(git rev-parse HEAD) docker compose up --build   # http://localhost:3000
 #   docker compose run --rm migrate npx tsx scripts/seed.ts     # optional SAMPLE data
 #   docker compose down             # add -v to delete the database and uploads volumes
 #
@@ -46,7 +46,7 @@ services:
     restart: "no"
 
   web:
-    build: { context: ., target: web }
+    build: { context: ., target: web, args: { REVISION: "${REVISION:-local}" } }
     image: cardichu-web:local
     environment: *app-env
     ports:

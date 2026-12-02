@@ -26,7 +26,7 @@ RUN printf '%s\n' "$REVISION" > REVISION && npm run build
 
 FROM ${NODE_IMAGE} AS tools
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 STORAGE_DIR=/app/storage/uploads
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 STORAGE_DIR=/app/storage/uploads NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json package-lock.json tsconfig.json ./
 COPY --chown=node:node drizzle ./drizzle
